@@ -32,6 +32,7 @@ void QuestJournal::Reset()
 	m_CoastStage = CoastStage::Dream;
 	m_CoastChoice = 0;
 	m_ConfluenceStage = ConfluenceStage::Meeting;
+	m_BoundaryStage = BoundaryStage::Records;
 	m_Visited.fill(false);
 	m_Investigated.fill(false);
 	m_Routes.clear();
@@ -275,8 +276,34 @@ bool QuestJournal::ReadConfluenceChart()
 	return true;
 }
 
+QuestJournal::BoundaryStage QuestJournal::BoundaryProgress() const
+{
+	return ConfluenceProgress() == ConfluenceStage::Complete ? m_BoundaryStage
+	                                                         : BoundaryStage::Locked;
+}
+
+bool QuestJournal::ReadBoundaryRecords()
+{
+	if (BoundaryProgress() != BoundaryStage::Records || !Visited(Region::Boundary))
+		return false;
+	m_BoundaryStage = BoundaryStage::Seal;
+	return true;
+}
+
+bool QuestJournal::ExamineBoundarySeal()
+{
+	if (BoundaryProgress() != BoundaryStage::Seal || !Visited(Region::Boundary))
+		return false;
+	m_BoundaryStage = BoundaryStage::Complete;
+	return true;
+}
+
 bool QuestJournal::CanTravel(Region from, Region to) const
 {
+	if (from == Region::Confluence && to == Region::Boundary)
+		return BoundaryProgress() != BoundaryStage::Locked;
+	if (from == Region::Boundary && to == Region::Confluence)
+		return true;
 	if (from == Region::Confluence || to == Region::Confluence)
 	{
 		const Region other = from == Region::Confluence ? to : from;
@@ -328,6 +355,8 @@ Region QuestJournal::NextDestination() const
 	if (ConfluenceProgress() == ConfluenceStage::Meeting ||
 	    ConfluenceProgress() == ConfluenceStage::Chart)
 		return Region::Confluence;
+	if (BoundaryProgress() == BoundaryStage::Records || BoundaryProgress() == BoundaryStage::Seal)
+		return Region::Boundary;
 	if (m_CoastStage == CoastStage::Shrine || m_CoastStage == CoastStage::Choice)
 		return Region::TidalRuins;
 	if (m_DragonStage == DragonStage::Trace)
@@ -356,6 +385,10 @@ const wchar_t* QuestJournal::Objective() const
 		return L"갈림물 서고에서 기록지기 이솔에게 지역 기록 전하기";
 	if (ConfluenceProgress() == ConfluenceStage::Chart)
 		return L"갈림물 서고 중앙에서 겹지도를 조사하기";
+	if (BoundaryProgress() == BoundaryStage::Records)
+		return L"서고 북쪽 문으로 세계의 경계에 가서 관측 기록을 조사하기";
+	if (BoundaryProgress() == BoundaryStage::Seal)
+		return L"세계의 경계 중앙에서 봉인을 조사하기";
 	if (m_CoastStage == CoastStage::Shrine)
 		return L"침수 신전 중앙에서 물결의 기록 조사하기";
 	if (m_CoastStage == CoastStage::Choice)
@@ -390,7 +423,7 @@ const wchar_t* QuestJournal::Objective() const
 	case Region::Highlands:
 		return L"바람등 고원의 길잡이 세라와 대화하기";
 	default:
-		return L"서고의 겹지도 완성 · 세계의 경계 원정은 다음 장에서 이어집니다";
+		return L"경계 원정 완료 · 봉인을 어떻게 다룰지 선택하는 일은 다음 장에서 이어집니다";
 	}
 }
 
@@ -444,6 +477,8 @@ std::vector<std::wstring> QuestJournal::Lines(int tab, Region current) const
 			                std::to_wstring(CompletedRegionalStories()) + L"곳 완료 (2곳 필요)");
 			if (ConfluenceProgress() == ConfluenceStage::Complete)
 				lines.push_back(L"겹지도 완성 · 서고 지름길은 각 지역에서 남긴 약속을 따릅니다.");
+			if (BoundaryProgress() == BoundaryStage::Complete)
+				lines.push_back(L"원정 완료 · 봉인의 원리와 대가는 단서 탭에 기록했습니다.");
 		}
 		lines.push_back(
 		    L"고원은 분지 남쪽 길로 갈 수 있습니다. 드워프 이야기와 별개로 먼저 탐험해도 됩니다.");
@@ -537,6 +572,12 @@ std::vector<std::wstring> QuestJournal::Lines(int tab, Region current) const
 		if (ConfluenceProgress() == ConfluenceStage::Complete)
 			lines.push_back(
 			    L"서고의 겹지도: 세 지역의 표식은 하나의 길망에 놓여 있다. 봉인은 응답을 늦추고 돌아갈 길을 남기는 경계였다.");
+		if (BoundaryProgress() >= BoundaryStage::Seal)
+			lines.push_back(
+			    L"경계의 기록: 길이 열린 채 울림이 겹치자 서로의 목소리와 귀환 표식을 구분할 수 없었다.");
+		if (BoundaryProgress() == BoundaryStage::Complete)
+			lines.push_back(
+			    L"봉인의 대가: 유지하면 왕래와 목소리가 제한된다. 개방하면 귀환이 어려워질 수 있다. 제한된 교류에는 양쪽의 합의와 감시가 필요하다.");
 	}
 	else
 	{

@@ -31,6 +31,8 @@ enum class LevelModel
 	TideLoot,
 	TidalShrine,
 	CoastBeacon,
+	BoundaryWatcher,
+	BoundaryLoot,
 	Count
 };
 

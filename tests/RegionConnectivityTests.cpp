@@ -33,7 +33,8 @@ int main()
 	                    Region::Highlands,
 	                    Region::DragonRoost,
 	                    Region::TidalRuins,
-	                    Region::Confluence})
+	                    Region::Confluence,
+	                    Region::Boundary})
 		for (unsigned seed = 1; seed <= 32; ++seed)
 		{
 			level.Begin(seed, true, region);
@@ -110,5 +111,5 @@ int main()
 	level.Key('r');
 	assert(level.CurrentRegion() == Region::Basin && level.m_Experience == 90 &&
 	       level.m_Hp == level.MaxHp() / 2 && level.m_RevivalDebt == 15);
-	puts("PASS: 352 maps, reciprocal exits, combat density, edge returns and paid revival.");
+	puts("PASS: 384 maps, reciprocal exits, combat density, edge returns and paid revival.");
 }

@@ -137,7 +137,7 @@ int main()
 			snapshot.scene = WorldTravel::Key(Region::Confluence);
 			level.CaptureMonitorState(snapshot);
 			assert(snapshot.npcs.back().visible && snapshot.npcs.back().id == "Confluence/Isol");
-			assert(snapshot.villages.back().rumors.size() == 3);
+			assert(snapshot.villages.back().rumors.size() == 4);
 
 			const Region third = *std::find_if(std::begin(Contacts),
 			                                   std::end(Contacts),

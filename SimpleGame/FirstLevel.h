@@ -82,6 +82,7 @@ class FirstLevel
 		Emberling,
 		TidalCrab,
 		EchoJelly,
+		BoundaryWatcher,
 		Count
 	};
 
@@ -142,7 +143,9 @@ class FirstLevel
 		CoastDream,
 		TidalShrine,
 		ConfluenceBriefing,
-		ConfluenceChart
+		ConfluenceChart,
+		BoundaryRecords,
+		BoundarySeal
 	};
 
 	QuestJournal& m_Journal;
@@ -180,7 +183,7 @@ class FirstLevel
 	LevelModels m_Models;
 	Point m_Camera = WorldTravel::NearGate, m_Aim = {1, 0};
 	int m_Level = 1, m_Experience = 0, m_Hp = 100, m_Coins = 0, m_Shards = 0;
-	std::array<int, 8> m_Materials = {};
+	std::array<int, 9> m_Materials = {};
 	std::array<GearState, 2> m_Gear = {};
 	int m_RevivalDebt = 0;
 	int m_Facing = 1, m_Kills = 0, m_FlowTarget = -1;
@@ -215,8 +218,10 @@ class FirstLevel
 	void BuildDragonScene();
 	void BuildCoastScene();
 	void BuildConfluenceScene();
+	void BuildBoundaryScene();
 	void InteractCoast();
 	void InteractConfluence(bool atChart);
+	void InteractBoundary(bool atSeal);
 	void InteractDragon();
 	void StartDragonTrial();
 	void UpdateDragonTrial(float dt);

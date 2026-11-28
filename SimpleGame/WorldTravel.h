@@ -26,6 +26,7 @@ namespace WorldTravel
 		DragonRoost,
 		TidalRuins,
 		Confluence,
+		Boundary,
 		Count
 	};
 
@@ -67,7 +68,9 @@ namespace WorldTravel
 		    {{NearGate, Region::Basin},
 		     {{73, 23}, Region::DwarfCity},
 		     {FarGate, Region::Highlands},
-		     {{23, 57}, Region::MistShore}}};
+		     {{23, 57}, Region::MistShore},
+		     {{49, 23}, Region::Boundary}},
+		    {{NearGate, Region::Confluence}}};
 		return links[static_cast<int>(region)];
 	}
 
@@ -96,7 +99,8 @@ namespace WorldTravel
 		                                 L"바람등 고원",
 		                                 L"잿빛 날개 쉼터",
 		                                 L"침수 신전",
-		                                 L"갈림물 서고"};
+		                                 L"갈림물 서고",
+		                                 L"세계의 경계"};
 		return names[static_cast<int>(region)];
 	}
 
@@ -114,7 +118,8 @@ namespace WorldTravel
 		                             "highlands",
 		                             "dragon_roost",
 		                             "tidal_ruins",
-		                             "confluence"};
+		                             "confluence",
+		                             "boundary"};
 		return keys[static_cast<int>(region)];
 	}
 

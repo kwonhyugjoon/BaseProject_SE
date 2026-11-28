@@ -23,6 +23,7 @@ namespace
 	constexpr int SwordAttack = 4;
 	constexpr int CoatDefense = 2;
 	constexpr int GearCosts[] = {3, 4};
+	constexpr float WatchInnerRange = 1.35f, WatchOuterRange = 4.2f;
 	const wchar_t* const GearNames[] = {L"여행 검", L"보강 외투"};
 }
 
@@ -53,7 +54,8 @@ const FirstLevel::EnemyStats& FirstLevel::Stats(EnemyKind kind)
 	    {30, 6, 28, 5, 2.3f, 7.f, 1.1f, 2.5f, {.58f, .85f, .89f, 1}},
 	    {34, 8, 32, 6, 1.4f, 6.f, 1.4f, 4.5f, {.94f, .38f, .13f, 1}},
 	    {44, 9, 31, 5, 1.5f, 2.1f, .95f, 2.3f, {.47f, .62f, .49f, 1}},
-	    {30, 7, 29, 5, 1.8f, 6.f, 1.25f, 4.1f, {.47f, .78f, .94f, 1}}};
+	    {30, 7, 29, 5, 1.8f, 6.f, 1.25f, 4.1f, {.47f, .78f, .94f, 1}},
+	    {58, 13, 42, 8, 1.35f, WatchOuterRange, 1.25f, 3.2f, {.63f, .47f, .73f, 1}}};
 	return stats[static_cast<int>(kind)];
 }
 
@@ -71,7 +73,8 @@ void FirstLevel::CaptureMonitorState(MonitorSnapshot& snapshot) const
 	                       "wind_sprite",
 	                       "emberling",
 	                       "tidal_crab",
-	                       "echo_jelly"};
+	                       "echo_jelly",
+	                       "boundary_watcher"};
 	const char* names[] = {"슬라임",
 	                       "도적",
 	                       "궁수",
@@ -83,7 +86,8 @@ void FirstLevel::CaptureMonitorState(MonitorSnapshot& snapshot) const
 	                       "바람 정령",
 	                       "열맥 불씨",
 	                       "조수 집게",
-	                       "메아리 해파리"};
+	                       "메아리 해파리",
+	                       "경계 파수체"};
 	for (size_t i = 0; i < snapshot.mobs.size(); ++i)
 	{
 		snapshot.mobs[i] = {};
@@ -222,6 +226,10 @@ void FirstLevel::CaptureMonitorState(MonitorSnapshot& snapshot) const
 	else
 	{
 		archive.rumors.push_back("겹지도에 세 갈래 길과 돌아올 표식이 함께 드러났다.");
+		archive.rumors.push_back(m_Journal.BoundaryProgress() ==
+		                                 QuestJournal::BoundaryStage::Complete
+		                             ? "원정대가 돌아와 봉인의 원리와 위험을 기록했다."
+		                             : "겹지도가 가리킨 북쪽 길로 경계 원정을 떠날 수 있다.");
 		if (m_Journal.DwarfChoice())
 			archive.rumors.push_back(m_Journal.CanTravel(Region::Confluence, Region::DwarfCity)
 			                             ? "드워프가 감시 아래 도시 연락문을 열었다."
@@ -400,7 +408,8 @@ void FirstLevel::Generate()
 	{
 		if (((m_Region == Region::StoneRidge || m_Region == Region::Highlands) &&
 		     tile == Tile::Water) ||
-		    (m_Region == Region::DwarfMine && (tile == Tile::Water || tile == Tile::Tree)))
+		    ((m_Region == Region::DwarfMine || m_Region == Region::Boundary) &&
+		     (tile == Tile::Water || tile == Tile::Tree)))
 			tile = Tile::Rock;
 		else if ((m_Region == Region::MistShore || m_Region == Region::TidalRuins) &&
 		         tile == Tile::Rock)
@@ -420,8 +429,11 @@ void FirstLevel::Generate()
 	// Deterministic shuffle; each spawn is a distinct, reachable cell center.
 	for (size_t i = spawnCells.size(); i > 1; --i)
 		std::swap(spawnCells[i - 1], spawnCells[Random() % i]);
-	// Keep three enemies per 12x10-tile sector as the region becomes more compact.
+	// Each 12x10 sector has up to three enemies; regional cooperation quiets boundary echoes.
 	std::array<int, (Columns / 12) * (Rows / 10)> counts = {};
+	const bool quiet[] = {m_Journal.DwarfChoice() == 1,
+	                      m_Journal.DragonChoice() == 1 || m_Journal.DragonChoice() == 2,
+	                      m_Journal.CoastChoice() == 1};
 	for (int cell : spawnCells)
 	{
 		int sector = (cell / Columns / 10) * (Columns / 12) + cell % Columns / 12;
@@ -436,6 +448,8 @@ void FirstLevel::Generate()
 		static const EnemyKind highland[] = {
 		    EnemyKind::ScaleLizard, EnemyKind::WindSprite, EnemyKind::Emberling};
 		static const EnemyKind shore[] = {EnemyKind::TidalCrab, EnemyKind::EchoJelly};
+		static const EnemyKind boundary[] = {
+		    EnemyKind::Guardian, EnemyKind::WindSprite, EnemyKind::EchoJelly};
 		EnemyKind kind;
 		if (WorldTravel::IsPassage(m_Region))
 			kind = road[m_Enemies.size() % 3];
@@ -447,6 +461,15 @@ void FirstLevel::Generate()
 			kind = highland[m_Enemies.size() % 3];
 		else if (m_Region == Region::MistShore || m_Region == Region::TidalRuins)
 			kind = shore[m_Enemies.size() % 2];
+		else if (m_Region == Region::Boundary)
+		{
+			if (counts[sector] == 1)
+				kind = EnemyKind::BoundaryWatcher;
+			else if (quiet[sector % 3])
+				continue;
+			else
+				kind = boundary[sector % 3];
+		}
 		else
 		{
 			kind = static_cast<EnemyKind>(m_Enemies.size() % 4);
@@ -464,7 +487,8 @@ void FirstLevel::Generate()
 		                       "WindSprite/",
 		                       "Emberling/",
 		                       "TidalCrab/",
-		                       "EchoJelly/"};
+		                       "EchoJelly/",
+		                       "BoundaryWatcher/"};
 		Actor& actor = m_EnemyActors.AddChild(
 		    names[static_cast<int>(kind)] + std::to_string(m_Enemies.size()), p);
 		m_Enemies.emplace_back(actor, p, kind);
@@ -565,6 +589,8 @@ void FirstLevel::Begin(uint32_t seed, bool resetProgress, Region region, Region 
 bool FirstLevel::SafeExit(Point position, float margin) const
 {
 	if (WorldTravel::IsPeaceful(m_Region))
+		return true;
+	if (m_Region == Region::Boundary && OnTravelRoad(position))
 		return true;
 	if ((m_Region == Region::StoneRidge || m_Region == Region::Highlands ||
 	     m_Region == Region::MistShore) &&
@@ -715,14 +741,15 @@ void FirstLevel::Attack()
 			}
 			Actor& drop = m_DropActors.AddChild("Loot/" + std::to_string(m_Kills));
 			drop.SetWorldPosition(enemy.position);
-			int material = enemy.kind == EnemyKind::Beetle        ? 1
-			               : enemy.kind == EnemyKind::Guardian    ? 2
-			               : enemy.kind == EnemyKind::ScaleLizard ? 3
-			               : enemy.kind == EnemyKind::WindSprite  ? 4
-			               : enemy.kind == EnemyKind::Emberling   ? 5
-			               : enemy.kind == EnemyKind::TidalCrab   ? 6
-			               : enemy.kind == EnemyKind::EchoJelly   ? 7
-			                                                      : 0;
+			int material = enemy.kind == EnemyKind::Beetle            ? 1
+			               : enemy.kind == EnemyKind::Guardian        ? 2
+			               : enemy.kind == EnemyKind::ScaleLizard     ? 3
+			               : enemy.kind == EnemyKind::WindSprite      ? 4
+			               : enemy.kind == EnemyKind::Emberling       ? 5
+			               : enemy.kind == EnemyKind::TidalCrab       ? 6
+			               : enemy.kind == EnemyKind::EchoJelly       ? 7
+			               : enemy.kind == EnemyKind::BoundaryWatcher ? 8
+			                                                          : 0;
 			LevelModel lootModels[] = {LevelModel::TrailLoot,
 			                           LevelModel::OreLoot,
 			                           LevelModel::PartsLoot,
@@ -730,7 +757,8 @@ void FirstLevel::Attack()
 			                           LevelModel::WindLoot,
 			                           LevelModel::EmberLoot,
 			                           LevelModel::ShellLoot,
-			                           LevelModel::TideLoot};
+			                           LevelModel::TideLoot,
+			                           LevelModel::BoundaryLoot};
 			ModelActor(drop, lootModels[material]);
 			m_Drops.push_back({&drop, Stats(enemy.kind).coins, 1, material});
 			++m_Kills;
@@ -926,7 +954,9 @@ bool FirstLevel::Key(unsigned char key)
 			if (!m_Journal.CanTravel(m_Region, destination))
 			{
 				Message(
-				    destination == Region::Confluence && m_Region == Region::Basin
+				    destination == Region::Boundary
+				        ? L"경계 원정로가 닫혀 있습니다. 갈림물 서고의 겹지도를 먼저 완성하세요."
+				    : destination == Region::Confluence && m_Region == Region::Basin
 				        ? L"서고가 닫혀 있습니다. 산맥·고원·해안 중 두 곳의 이야기를 마치세요."
 				    : destination == Region::Confluence || m_Region == Region::Confluence
 				        ? L"연락길이 닫혀 있습니다. 겹지도를 완성하고 해당 지역의 허락을 확인하세요."
@@ -960,6 +990,8 @@ bool FirstLevel::Key(unsigned char key)
 				InteractCoast();
 			else if (m_Region == Region::Confluence)
 				InteractConfluence(false);
+			else if (m_Region == Region::Boundary)
+				InteractBoundary(false);
 			else
 				InteractStory();
 			return false;
@@ -969,6 +1001,8 @@ bool FirstLevel::Key(unsigned char key)
 		{
 			if (m_Region == Region::Confluence)
 				InteractConfluence(true);
+			else if (m_Region == Region::Boundary)
+				InteractBoundary(true);
 			else
 				Message(
 				    m_Journal.Investigate(m_Region)
@@ -1105,7 +1139,9 @@ void FirstLevel::UpdateEnemy(Enemy& enemy, float dt)
 				}
 				return;
 			}
-			bool hit = enemy.kind == EnemyKind::Guardian
+			bool hit = enemy.kind == EnemyKind::BoundaryWatcher
+			               ? distance >= WatchInnerRange && distance < WatchOuterRange
+			           : enemy.kind == EnemyKind::Guardian
 			               ? Distance(m_Player, enemy.attackTarget) < 2.3f
 			           : ranged ? Distance(m_Player, enemy.attackTarget) < 1.1f
 			                    : distance < stats.range + .1f;
@@ -1266,6 +1302,8 @@ LevelModel FirstLevel::EnemyModel(EnemyKind kind) const
 		return LevelModel::TidalCrab;
 	case EnemyKind::EchoJelly:
 		return LevelModel::EchoJelly;
+	case EnemyKind::BoundaryWatcher:
+		return LevelModel::BoundaryWatcher;
 	default:
 		return LevelModel::Slime;
 	}
@@ -1299,8 +1337,10 @@ void FirstLevel::BuildDwarfScene()
 
 Point FirstLevel::StoryTarget() const
 {
-	if (m_Region == Region::Confluence &&
-	    m_Journal.ConfluenceProgress() == QuestJournal::ConfluenceStage::Chart)
+	if ((m_Region == Region::Confluence &&
+	     m_Journal.ConfluenceProgress() == QuestJournal::ConfluenceStage::Chart) ||
+	    (m_Region == Region::Boundary &&
+	     m_Journal.BoundaryProgress() == QuestJournal::BoundaryStage::Seal))
 		return WorldTravel::SurveyStone;
 	if (m_Region == Region::MistShore && !m_Journal.Investigated(m_Region))
 		return WorldTravel::SurveyStone;
@@ -1309,6 +1349,63 @@ Point FirstLevel::StoryTarget() const
 	if (m_StoryContact && (m_Region != Region::StoneRidge || m_Journal.Investigated(m_Region)))
 		return m_StoryContact->WorldPosition();
 	return WorldTravel::SurveyStone;
+}
+
+void FirstLevel::BuildBoundaryScene()
+{
+	if (m_Region != Region::Boundary)
+		return;
+	m_StoryContact = &m_StaticActors.AddChild("Boundary/Records", {55, 41});
+	ModelActor(*m_StoryContact, LevelModel::Archive);
+	m_SurveyStone = &m_StaticActors.AddChild("Boundary/Seal", WorldTravel::SurveyStone);
+	ModelActor(*m_SurveyStone, LevelModel::TidalShrine);
+	m_SurveyStone->AddChild("BoundaryLight")
+	    .SetDraw(
+	        [this](Actor& actor, Renderer& r)
+	        {
+		        Point p = Project(actor.WorldPosition(), m_Width, m_Height);
+		        const float intensity = .4f + .16f * std::sin(m_Time * 2.f);
+		        r.SoftEllipse(p.x, p.y - 31, 39, 22, {.72f, .48f, 1.4f, intensity});
+	        });
+}
+
+void FirstLevel::InteractBoundary(bool atSeal)
+{
+	using Stage = QuestJournal::BoundaryStage;
+	const Stage stage = m_Journal.BoundaryProgress();
+	m_DialoguePage = 0;
+	m_StoryAction = StoryAction::None;
+	if (stage == Stage::Locked)
+	{
+		m_Dialogue = {L"표식의 순서를 읽을 수 없다. 갈림물 서고에서 겹지도를 먼저 완성하자."};
+		return;
+	}
+	if (!atSeal)
+	{
+		m_Dialogue = {
+		    L"관측 기록: 문이 계속 열려 있던 날, 다른 곳에서 온 발소리와 안쪽에서 들리는 목소리가 겹쳤다. 그 뒤로 여행자들이 귀환 표식을 서로 바꾸어 읽기 시작했다.",
+		    L"길잡이들은 돌문이 열리는 폭을 줄이고 바람과 물의 울림 사이에 시간을 두었다. 일행을 놓친 사람도 돌아갈 길을 다시 찾을 수 있었다."};
+		if (stage == Stage::Records)
+		{
+			m_Dialogue.push_back(
+			    L"기록 옆의 돌아오는 표식이 중앙의 봉인을 가리킨다. 파수체를 상대하지 않아도 안전한 석판 길을 따라 조사할 수 있다.");
+			m_StoryAction = StoryAction::BoundaryRecords;
+		}
+	}
+	else if (stage == Stage::Records)
+		m_Dialogue = {
+		    L"돌문의 앞뒤에 서로 다른 귀환 표식이 새겨져 있다. 옆의 관측 기록부터 읽어 보자."};
+	else if (stage == Stage::Seal)
+	{
+		m_Dialogue = {
+		    L"관측 기록을 대조하니 봉인은 통로를 막는 벽보다 여닫는 시각을 조절하는 장치에 가깝다. 한쪽의 목소리가 건너간 뒤 반대편의 돌아올 표식이 드러난다.",
+		    L"유지하면 돌아오는 길을 보호하는 대신 사람과 소식이 오가기 어렵다. 넓게 열면 더 멀리 교류할 수 있지만 울림이 겹쳐 여행자를 잃을 수 있다.",
+		    L"시간과 인원을 정해 문을 열려면 양쪽의 동의와 현장 감시가 필요하다. 일지에 옮겨 두고 다음 결정의 근거로 삼자."};
+		m_StoryAction = StoryAction::BoundarySeal;
+	}
+	else
+		m_Dialogue = {
+		    L"봉인의 원리와 선택의 대가를 일지에 옮겼다. 서고로 돌아가는 문은 열려 있다."};
 }
 
 void FirstLevel::BuildConfluenceScene()
@@ -1576,7 +1673,14 @@ void FirstLevel::FinishStory()
 	else if (m_StoryAction == StoryAction::ConfluenceBriefing && m_Journal.HearConfluenceBriefing())
 		Message(L"지역 기록을 대조했습니다. 서고 중앙의 겹지도를 확인하세요.");
 	else if (m_StoryAction == StoryAction::ConfluenceChart && m_Journal.ReadConfluenceChart())
-		Message(L"겹지도 완성 · 일지와 지도를 열어 이용할 수 있는 길을 확인하세요.");
+		Message(L"겹지도 완성 · 서고 북쪽에 세계의 경계로 가는 문이 열렸습니다.");
+	else if (m_StoryAction == StoryAction::BoundaryRecords && m_Journal.ReadBoundaryRecords())
+		Message(L"관측 기록 확인 · 중앙의 봉인을 조사하세요.");
+	else if (m_StoryAction == StoryAction::BoundarySeal && m_Journal.ExamineBoundarySeal())
+	{
+		GainExperience(90);
+		Message(L"경계 원정 완료 · 봉인의 목적과 대가를 일지에 기록했습니다.");
+	}
 	m_StoryAction = StoryAction::None;
 }
 
@@ -1662,7 +1766,27 @@ void FirstLevel::ModelActor(Actor& actor, LevelModel model, int enemy)
 		                                              : 23.f,
 		                  model == LevelModel::Dragon ? 25.f : 10.f,
 		                  {.025f, .035f, .03f, .32f});
-		    if (enemy >= 0 && m_Enemies[enemy].windup > 0)
+		    if (enemy >= 0 && m_Enemies[enemy].windup > 0 &&
+		        m_Enemies[enemy].kind == EnemyKind::BoundaryWatcher)
+		    {
+			    constexpr int sides = 24;
+			    const auto point = [this, &node, sides](int side, float distance)
+			    {
+				    float angle = side * (6.283185307f / sides);
+				    Point center = node.WorldPosition();
+				    return Project({center.x + distance * std::cos(angle),
+				                    center.y + distance * std::sin(angle)},
+				                   m_Width,
+				                   m_Height);
+			    };
+			    for (int side = 0; side < sides; ++side)
+				    r.Polygon({point(side, WatchInnerRange),
+				               point(side, WatchOuterRange),
+				               point(side + 1, WatchOuterRange),
+				               point(side + 1, WatchInnerRange)},
+				              {.85f, .25f, 1.2f, .48f});
+		    }
+		    else if (enemy >= 0 && m_Enemies[enemy].windup > 0)
 		    {
 			    const Enemy& foe = m_Enemies[enemy];
 			    Point warning =
@@ -1734,6 +1858,7 @@ void FirstLevel::BuildScene()
 	                     : m_Region == Region::MistShore   ? Color{.24f, .36f, .35f, 1}
 	                     : m_Region == Region::TidalRuins  ? Color{.25f, .37f, .37f, 1}
 	                     : m_Region == Region::Confluence  ? Color{.34f, .42f, .42f, 1}
+	                     : m_Region == Region::Boundary    ? Color{.28f, .27f, .38f, 1}
 	                                                       : Color{.25f, .34f, .18f, 1};
 	// Aggregate ground tiles in 8x8 groups; props still have independent Actor ownership.
 	for (int cy = 0; cy < Rows; cy += 8)
@@ -1776,13 +1901,14 @@ void FirstLevel::BuildScene()
 						    else
 						    {
 							    bool camp = Distance(p, Camp) < 9 || OnTravelRoad(p);
-							    bool archive = m_Region == Region::Confluence;
+							    bool stoneRoute =
+							        m_Region == Region::Confluence || m_Region == Region::Boundary;
 							    r.Polygon(quad,
-							              camp && m_Region != Region::TidalRuins && !archive
+							              camp && m_Region != Region::TidalRuins && !stoneRoute
 							                  ? Color{.48f, .40f, .27f, 1}
 							                  : terrainColor,
 							              m_Region == Region::DwarfCity ||
-							                      m_Region == Region::TidalRuins || archive
+							                      m_Region == Region::TidalRuins || stoneRoute
 							                  ? Material::Stone
 							              : camp                          ? Material::Dirt
 							              : m_Region == Region::DwarfMine ? Material::Stone
@@ -1874,6 +2000,7 @@ void FirstLevel::BuildScene()
 	BuildDragonScene();
 	BuildCoastScene();
 	BuildConfluenceScene();
+	BuildBoundaryScene();
 	m_PlayerActor.SetUpdate(
 	    [this](Actor&, float dt)
 	    {
@@ -1968,6 +2095,7 @@ void FirstLevel::DrawHud(Renderer& r, int width, int height, bool paused)
 	       : m_Region == Region::MistShore  ? L"등대지기 나루에게 E로 대화 · 호숫가의 꿈 조사"
 	       : m_Region == Region::TidalRuins ? L"침수 신전 기록 조사 · 파란 조수 예고 피하기"
 	       : m_Region == Region::Confluence ? L"평화 구역 · 이솔과 겹지도에 E로 상호작용"
+	       : m_Region == Region::Boundary   ? L"관측 기록과 봉인 조사 · 파수체의 보라색 고리 피하기"
 	       : m_Level >= 3 && m_Shards > 0
 	           ? L"성장 목표 달성 · 출입구에서 E로 다음 지역 이동"
 	           : L"성장 목표: 3레벨 + 탐험 결정 1개 · 출구는 언제든 이용 가능",
@@ -2015,10 +2143,13 @@ void FirstLevel::DrawHud(Renderer& r, int width, int height, bool paused)
 	if (m_DragonTrace && Distance(m_Player, m_DragonTrace->WorldPosition()) < 2.5f &&
 	    !IsStoryOpen() && !m_Map && !m_Stats && !paused)
 		r.Text(30, height - 120.f, L"[E] 벗겨진 비늘과 경계문 조사", Gold);
-	if (m_Region == Region::Confluence && m_SurveyStone &&
+	if ((m_Region == Region::Confluence || m_Region == Region::Boundary) && m_SurveyStone &&
 	    Distance(m_Player, m_SurveyStone->WorldPosition()) < 2.5f && !IsStoryOpen() && !m_Map &&
 	    !m_Stats && !paused && m_Hp > 0)
-		r.Text(30, height - 120.f, L"[E] 겹지도 조사", Gold);
+		r.Text(30,
+		       height - 120.f,
+		       m_Region == Region::Boundary ? L"[E] 봉인 조사" : L"[E] 겹지도 조사",
+		       Gold);
 	if (m_TrialWaves > 0)
 		r.Text(30,
 		       274,
@@ -2074,10 +2205,10 @@ void FirstLevel::DrawHud(Renderer& r, int width, int height, bool paused)
 			             Distance(StoryTarget(), WorldTravel::SurveyStone) < .1f
 			         ? Gold
 			         : Color{.8f, .7f, .4f, 1});
-			if (m_Region == Region::Confluence)
+			if (m_Region == Region::Confluence || m_Region == Region::Boundary)
 				r.Text(left + m_SurveyStone->WorldPosition().x / 2 * scale - 40,
 				       top + m_SurveyStone->WorldPosition().y / 2 * scale + 8,
-				       L"겹지도",
+				       m_Region == Region::Boundary ? L"봉인" : L"겹지도",
 				       Cream);
 		}
 		if (m_StoryContact)
@@ -2094,6 +2225,7 @@ void FirstLevel::DrawHud(Renderer& r, int width, int height, bool paused)
 			       : m_Region == Region::MistShore   ? L"등대지기 나루"
 			       : m_Region == Region::TidalRuins  ? L"물결의 기록대"
 			       : m_Region == Region::Confluence  ? L"기록지기 이솔"
+			       : m_Region == Region::Boundary    ? L"관측 기록"
 			                                         : L"파수꾼 토르빅",
 			       Cream);
 		}
@@ -2144,7 +2276,8 @@ void FirstLevel::DrawHud(Renderer& r, int width, int height, bool paused)
 		r.Text(x + 22,
 		       y + 230,
 		       L"조수 껍질 " + std::to_wstring(m_Materials[6]) + L" · 물결 결정 " +
-		           std::to_wstring(m_Materials[7]),
+		           std::to_wstring(m_Materials[7]) + L" · 경계 파편 " +
+		           std::to_wstring(m_Materials[8]),
 		       Cream);
 		for (size_t slot = 0; slot < m_Gear.size(); ++slot)
 		{
@@ -2198,6 +2331,7 @@ void FirstLevel::DrawHud(Renderer& r, int width, int height, bool paused)
 		       : m_Region == Region::MistShore || m_Region == Region::TidalRuins
 		           ? L"물결이 돌려준 이름"
 		       : m_Region == Region::Confluence ? L"서로 다른 진실"
+		       : m_Region == Region::Boundary   ? L"세계의 경계 원정"
 		                                        : L"돌에 새긴 귀환 약속",
 		       Gold);
 		if (m_ChoosingDragon)

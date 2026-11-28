@@ -107,7 +107,7 @@ function render(snapshot) {
         echo_hall: "메아리 숲길", stone_ridge: "돌등성이 전초지", mist_shore: "안개 호숫가",
         dwarf_mine: "깊은돌 폐광길", dwarf_city: "깊은돌 도시 앞마당",
         highlands: "바람등 고원", dragon_roost: "잿빛 날개 쉼터", tidal_ruins: "침수 신전",
-        confluence: "갈림물 서고"};
+        confluence: "갈림물 서고", boundary: "세계의 경계"};
     byId("scene").textContent = `${sceneName[snapshot.scene] || snapshot.scene}${snapshot.paused ? " / 일시정지" : ""}`;
     byId("updated").textContent = `마지막 상태: ${new Date(snapshot.sampledAt).toLocaleTimeString("ko-KR")}`;
     renderVillages(snapshot);

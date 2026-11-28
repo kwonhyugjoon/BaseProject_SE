@@ -56,7 +56,7 @@ void LevelModels::Load()
 	if (!m_Models[0].empty())
 		return;
 	std::vector<unsigned char> data;
-	bool valid = LoadAssetCache(L"level-models-v4.mesh", 4, 4 * 1024 * 1024, data);
+	bool valid = LoadAssetCache(L"level-models-v5.mesh", 5, 4 * 1024 * 1024, data);
 	size_t offset = 0;
 	for (auto& model : m_Models)
 	{
@@ -405,6 +405,24 @@ void LevelModels::Load()
 	Oval(beacon, 0, -78, 9, 7, {1.05f, .85f, .49f, 1});
 	Polygon(beacon, {{-22, -91}, {0, -108}, {22, -91}}, {.31f, .47f, .43f, 1});
 
+	auto& watcher = m_Models[static_cast<size_t>(LevelModel::BoundaryWatcher)];
+	for (float side : {-1.f, 1.f})
+		Polygon(watcher,
+		        {{side * 10, -38}, {side * 29, -31}, {side * 31, -7}, {side * 17, -11}},
+		        {.37f, .33f, .48f, 1},
+		        Material::Stone);
+	Polygon(watcher,
+	        {{0, -57}, {20, -38}, {14, -18}, {0, -8}, {-14, -18}, {-20, -38}},
+	        {.33f, .31f, .45f, 1},
+	        Material::Stone);
+	Polygon(watcher, {{0, -49}, {11, -34}, {0, -19}, {-11, -34}}, {1.25f, .75f, 1.45f, 1});
+	Oval(watcher, 0, -34, 4, 4, {1.3f, 1.15f, 1.55f, 1});
+
+	auto& boundaryLoot = m_Models[static_cast<size_t>(LevelModel::BoundaryLoot)];
+	Polygon(
+	    boundaryLoot, {{-10, -5}, {-6, -19}, {5, -24}, {13, -10}, {7, 0}}, {.76f, .52f, 1.05f, 1});
+	Polygon(boundaryLoot, {{-4, -11}, {4, -20}, {3, -4}}, {1.22f, .91f, 1.32f, 1});
+
 	data.clear();
 	for (const auto& model : m_Models)
 	{
@@ -414,6 +432,6 @@ void LevelModels::Load()
 		std::memcpy(data.data() + start, &count, sizeof(count));
 		std::memcpy(data.data() + start + sizeof(count), model.data(), count * sizeof(ModelVertex));
 	}
-	SaveAssetCache(L"level-models-v4.mesh", 4, data);
+	SaveAssetCache(L"level-models-v5.mesh", 5, data);
 	std::cout << "Level models generated and cache save attempted.\n";
 }
