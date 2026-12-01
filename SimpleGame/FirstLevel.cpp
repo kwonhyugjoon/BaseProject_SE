@@ -10,6 +10,8 @@
 
 namespace
 {
+	using Ending = QuestJournal::Ending;
+
 	float Distance(Point a, Point b)
 	{
 		return std::hypot(a.x - b.x, a.y - b.y);
@@ -226,10 +228,24 @@ void FirstLevel::CaptureMonitorState(MonitorSnapshot& snapshot) const
 	else
 	{
 		archive.rumors.push_back("겹지도에 세 갈래 길과 돌아올 표식이 함께 드러났다.");
-		archive.rumors.push_back(m_Journal.BoundaryProgress() ==
-		                                 QuestJournal::BoundaryStage::Complete
-		                             ? "원정대가 돌아와 봉인의 원리와 위험을 기록했다."
-		                             : "겹지도가 가리킨 북쪽 길로 경계 원정을 떠날 수 있다.");
+		switch (m_Journal.SealDecision())
+		{
+		case Ending::Preserve:
+			archive.rumors.push_back("봉인은 유지된다. 기록은 전령이 기존 길로 나른다.");
+			break;
+		case Ending::Open:
+			archive.rumors.push_back("경계를 열자 낯선 목소리가 들리고 파수체가 더 멀리 추격한다.");
+			break;
+		case Ending::Exchange:
+			archive.rumors.push_back("세 지역이 정해진 시각에 함께 문을 지키기로 했다.");
+			break;
+		default:
+			archive.rumors.push_back(m_Journal.BoundaryProgress() ==
+			                                 QuestJournal::BoundaryStage::Complete
+			                             ? "원정대가 봉인의 원리와 위험을 기록했다."
+			                             : "겹지도가 가리킨 북쪽 길로 경계 원정을 떠날 수 있다.");
+			break;
+		}
 		if (m_Journal.DwarfChoice())
 			archive.rumors.push_back(m_Journal.CanTravel(Region::Confluence, Region::DwarfCity)
 			                             ? "드워프가 감시 아래 도시 연락문을 열었다."
@@ -534,7 +550,8 @@ void FirstLevel::Reset()
 	m_Dialogue.clear();
 	m_DialoguePage = 0;
 	m_StoryAction = StoryAction::None;
-	m_ChoosingDwarf = m_ChoosingDragon = m_ChoosingCoast = m_Map = m_Stats = m_Walking = false;
+	m_ChoosingDwarf = m_ChoosingDragon = m_ChoosingCoast = m_ChoosingSeal = false;
+	m_Map = m_Stats = m_Walking = false;
 	m_TrialWaves = 0;
 	m_TrialWindup = 0;
 	m_Message.clear();
@@ -577,6 +594,7 @@ void FirstLevel::Begin(uint32_t seed, bool resetProgress, Region region, Region 
 	m_ChoosingDwarf = false;
 	m_ChoosingDragon = false;
 	m_ChoosingCoast = false;
+	m_ChoosingSeal = false;
 	m_TrialWaves = 0;
 	m_StoryAction = StoryAction::None;
 	Generate();
@@ -907,6 +925,21 @@ bool FirstLevel::Key(unsigned char key)
 		}
 		return false;
 	}
+	if (m_ChoosingSeal)
+	{
+		if (key == 'e')
+			m_ChoosingSeal = false;
+		else if (key >= '1' && key <= '3')
+		{
+			const Ending choices[] = {Ending::Preserve, Ending::Open, Ending::Exchange};
+			if (m_Journal.ChooseEnding(choices[key - '1']))
+			{
+				m_ChoosingSeal = false;
+				InteractBoundary(true);
+			}
+		}
+		return false;
+	}
 	if (!m_Dialogue.empty())
 	{
 		if ((key == 'e' || key == ' ') && ++m_DialoguePage == m_Dialogue.size())
@@ -1189,7 +1222,16 @@ void FirstLevel::UpdateEnemy(Enemy& enemy, float dt)
 			return;
 		}
 	}
-	if (distance > 14)
+	float pursuitRange = 14.f;
+	if (enemy.kind == EnemyKind::BoundaryWatcher)
+	{
+		const Ending decision = m_Journal.SealDecision();
+		if (decision == Ending::Open)
+			pursuitRange = 20.f;
+		else if (decision == Ending::Exchange)
+			pursuitRange = 8.f;
+	}
+	if (distance > pursuitRange)
 	{
 		Point target = {enemy.home.x + std::sin(m_Time * .3f + enemy.home.x) * 1.5f,
 		                enemy.home.y + std::cos(m_Time * .3f + enemy.home.y) * 1.5f};
@@ -1340,7 +1382,8 @@ Point FirstLevel::StoryTarget() const
 	if ((m_Region == Region::Confluence &&
 	     m_Journal.ConfluenceProgress() == QuestJournal::ConfluenceStage::Chart) ||
 	    (m_Region == Region::Boundary &&
-	     m_Journal.BoundaryProgress() == QuestJournal::BoundaryStage::Seal))
+	     (m_Journal.BoundaryProgress() == QuestJournal::BoundaryStage::Seal ||
+	      m_Journal.BoundaryProgress() == QuestJournal::BoundaryStage::Complete)))
 		return WorldTravel::SurveyStone;
 	if (m_Region == Region::MistShore && !m_Journal.Investigated(m_Region))
 		return WorldTravel::SurveyStone;
@@ -1364,8 +1407,23 @@ void FirstLevel::BuildBoundaryScene()
 	        [this](Actor& actor, Renderer& r)
 	        {
 		        Point p = Project(actor.WorldPosition(), m_Width, m_Height);
-		        const float intensity = .4f + .16f * std::sin(m_Time * 2.f);
-		        r.SoftEllipse(p.x, p.y - 31, 39, 22, {.72f, .48f, 1.4f, intensity});
+		        const float pulse = std::sin(m_Time * 2.f);
+		        Color light = {.72f, .48f, 1.4f, .4f + .16f * pulse};
+		        switch (m_Journal.SealDecision())
+		        {
+		        case Ending::Preserve:
+			        light = {.55f, .72f, .86f, .27f};
+			        break;
+		        case Ending::Open:
+			        light = {1.55f, .53f, .27f, .62f + .24f * pulse};
+			        break;
+		        case Ending::Exchange:
+			        light = {.45f, 1.35f, .95f, .39f + .13f * pulse};
+			        break;
+		        default:
+			        break;
+		        }
+		        r.SoftEllipse(p.x, p.y - 31, 39, 22, light);
 	        });
 }
 
@@ -1404,8 +1462,29 @@ void FirstLevel::InteractBoundary(bool atSeal)
 		m_StoryAction = StoryAction::BoundarySeal;
 	}
 	else
-		m_Dialogue = {
-		    L"봉인의 원리와 선택의 대가를 일지에 옮겼다. 서고로 돌아가는 문은 열려 있다."};
+	{
+		switch (m_Journal.SealDecision())
+		{
+		case Ending::Preserve:
+			m_Dialogue = {
+			    L"돌문 안쪽의 빛이 잦아들고 귀환 표식이 또렷해진다. 문 너머에서 오던 발소리도 멎는다.",
+			    L"이곳의 길은 안전하게 남지만 문 너머에 소식을 전할 수는 없다. 서고로 돌아가 이솔에게 결정을 전하자."};
+			break;
+		case Ending::Open:
+			m_Dialogue = {
+			    L"돌문이 넓게 열리자 이름 모를 목소리가 어둠 너머에서 대답한다. 울림이 겹칠 때마다 먼 파수체도 발걸음을 돌린다.",
+			    L"새로운 소식이 오가더라도 섣불리 건너면 돌아오기 어렵다. 서고로 향하는 석판길을 따라 이솔에게 결정을 전하자."};
+			break;
+		case Ending::Exchange:
+			m_Dialogue = {
+			    L"드워프의 돌 표식, 고룡의 바람 신호, 호숫가의 인사가 순서대로 응답한다. 시간과 인원을 정해 문을 열기로 한다.",
+			    L"신호가 엇갈리면 지키는 이들이 통행을 멈추기로 약속했다. 서고로 돌아가 이솔에게 교류 규칙을 전하자."};
+			break;
+		default:
+			m_ChoosingSeal = true;
+			break;
+		}
+	}
 }
 
 void FirstLevel::BuildConfluenceScene()
@@ -1462,10 +1541,29 @@ void FirstLevel::InteractConfluence(bool atChart)
 		return;
 	}
 
-	m_Dialogue = {
+	switch (m_Journal.SealDecision())
+	{
+	case Ending::Preserve:
+		m_Dialogue.push_back(
+		    L"이솔: 귀환 표식을 남겨 줬으니 사람들은 계속 여행할 수 있어요. 닿을 수 없게 된 목소리도 잊히지 않도록 서고에 적어 둘게요.");
+		break;
+	case Ending::Open:
+		m_Dialogue.push_back(
+		    L"이솔: 문 너머에서 처음 보는 지도가 도착했어요. 귀환 표식을 놓친 여행자도 있었으니, 다음에 떠나는 사람에겐 등불을 둘씩 챙기라고 전할게요.");
+		break;
+	case Ending::Exchange:
+		m_Dialogue.push_back(
+		    L"이솔: 브린은 첫 교대 시간을 확인했고, 고원과 호숫가에서도 응답이 왔어요. 한 곳이라도 신호를 보내지 못하면 그날의 교류는 미룹니다.");
+		break;
+	default:
+		break;
+	}
+	if (!m_Dialogue.empty() && !m_Journal.EndingReported())
+		m_StoryAction = StoryAction::EndingReport;
+	m_Dialogue.push_back(
 	    stage == Stage::Meeting
 	        ? L"기록지기 이솔: 다른 곳에서 가져온 두 기록이라면 빈 지도를 맞춰 볼 수 있어요. 각 지역이 무엇을 지키려 했는지부터 살펴봐요."
-	        : L"기록지기 이솔: 여행에서 남긴 약속은 이곳에도 전해집니다. 지도가 길을 보여도, 그 길을 쓸지는 양쪽이 함께 정하니까요."};
+	        : L"기록지기 이솔: 여행에서 남긴 약속은 이곳에도 전해집니다. 지도가 길을 보여도, 그 길을 쓸지는 양쪽이 함께 정하니까요.");
 	if (int choice = m_Journal.DwarfChoice())
 		m_Dialogue.push_back(
 		    choice == 1
@@ -1679,8 +1777,10 @@ void FirstLevel::FinishStory()
 	else if (m_StoryAction == StoryAction::BoundarySeal && m_Journal.ExamineBoundarySeal())
 	{
 		GainExperience(90);
-		Message(L"경계 원정 완료 · 봉인의 목적과 대가를 일지에 기록했습니다.");
+		Message(L"경계 원정 완료 · 봉인 앞에서 E로 결말을 선택할 수 있습니다.");
 	}
+	else if (m_StoryAction == StoryAction::EndingReport && m_Journal.ReportEnding())
+		Message(L"후일담 완료 · 아직 가 보지 않은 곳을 계속 탐험할 수 있습니다.");
 	m_StoryAction = StoryAction::None;
 }
 
@@ -2148,7 +2248,11 @@ void FirstLevel::DrawHud(Renderer& r, int width, int height, bool paused)
 	    !m_Stats && !paused && m_Hp > 0)
 		r.Text(30,
 		       height - 120.f,
-		       m_Region == Region::Boundary ? L"[E] 봉인 조사" : L"[E] 겹지도 조사",
+		       m_Region == Region::Confluence ? L"[E] 겹지도 조사"
+		       : m_Journal.BoundaryProgress() != QuestJournal::BoundaryStage::Complete
+		           ? L"[E] 봉인 조사"
+		       : m_Journal.SealDecision() == Ending::None ? L"[E] 봉인 결정"
+		                                                  : L"[E] 봉인의 결과 확인",
 		       Gold);
 	if (m_TrialWaves > 0)
 		r.Text(30,
@@ -2334,7 +2438,19 @@ void FirstLevel::DrawHud(Renderer& r, int width, int height, bool paused)
 		       : m_Region == Region::Boundary   ? L"세계의 경계 원정"
 		                                        : L"돌에 새긴 귀환 약속",
 		       Gold);
-		if (m_ChoosingDragon)
+		if (m_ChoosingSeal)
+		{
+			const bool exchange = m_Journal.CanArrangeExchange();
+			r.Text(left + 22, top + 51, L"[1] 봉인 유지 · 귀환 표식 보존", Cream);
+			r.Text(left + 22, top + 81, L"[2] 경계 개방 · 왕래 확대, 강해지는 울림", Cream);
+			r.Text(left + 22,
+			       top + 111,
+			       exchange ? L"[3] 조건부 교류 · 교대 감시 아래 제한 통행"
+			                : L"[3] 잠김 · 드워프 교역, 고룡 동의, 호숫가 인사 필요",
+			       exchange ? Cream : Gold);
+			r.Text(left + 22, top + 165, L"결정은 변경할 수 없습니다. [E] 나중에 결정", Gold);
+		}
+		else if (m_ChoosingDragon)
 		{
 			r.Text(left + 22, top + 55, L"[1] 협상 · 서식지 보존 약속, 바람길 개방", Cream);
 			r.Text(

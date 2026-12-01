@@ -40,7 +40,8 @@ class FirstLevel
 
 	bool IsStoryOpen() const
 	{
-		return !m_Dialogue.empty() || m_ChoosingDwarf || m_ChoosingDragon || m_ChoosingCoast;
+		return !m_Dialogue.empty() || m_ChoosingDwarf || m_ChoosingDragon || m_ChoosingCoast ||
+		       m_ChoosingSeal;
 	}
 
 	Exit RequestedExit() const
@@ -145,7 +146,8 @@ class FirstLevel
 		ConfluenceBriefing,
 		ConfluenceChart,
 		BoundaryRecords,
-		BoundarySeal
+		BoundarySeal,
+		EndingReport
 	};
 
 	QuestJournal& m_Journal;
@@ -173,6 +175,7 @@ class FirstLevel
 	bool m_ChoosingDwarf = false;
 	bool m_ChoosingDragon = false;
 	bool m_ChoosingCoast = false;
+	bool m_ChoosingSeal = false;
 	int m_TrialWaves = 0;
 	float m_TrialWindup = 0;
 	Point m_TrialTarget = {};
