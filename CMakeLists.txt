@@ -28,7 +28,7 @@ target_compile_definitions(game_glew PUBLIC GLEW_STATIC GLEW_NO_GLU)
 target_link_libraries(game_glew PUBLIC OpenGL::GL ${CMAKE_DL_LIBS})
 
 add_library(game_core STATIC
-    SimpleGame/Actor.cpp SimpleGame/SceneGraph.cpp SimpleGame/AssetCache.cpp
+    SimpleGame/Actor.cpp SimpleGame/SceneGraph.cpp SimpleGame/AssetCache.cpp SimpleGame/GameSave.cpp
     SimpleGame/LevelModels.cpp SimpleGame/VillageModels.cpp SimpleGame/CharacterSprites.cpp SimpleGame/Renderer.cpp
     SimpleGame/FontRasterizer.cpp SimpleGame/PlatformPaths.cpp
     SimpleGame/FirstLevel.cpp SimpleGame/FirstLevelDragon.cpp SimpleGame/QuestJournal.cpp
@@ -59,7 +59,7 @@ include(CTest)
 if(BUILD_TESTING)
     foreach(name SprintTests QuestJournalTests WorldTravelTests RegionConnectivityTests
                  LevelExpansionTests TutorialPopulationTests DwarfStoryTests DragonStoryTests
-                 CoastStoryTests ConfluenceStoryTests GrowthRecoveryTests BoundaryStoryTests
+                 CoastStoryTests ConfluenceStoryTests GrowthRecoveryTests BoundaryStoryTests GameSaveTests
                  SceneGraphTests TreeCollisionGridTests FontTests GlfwInputTests ReviewRegressionTests VillageModelsTests)
         add_executable(${name} tests/${name}.cpp)
         target_link_libraries(${name} PRIVATE game_core)

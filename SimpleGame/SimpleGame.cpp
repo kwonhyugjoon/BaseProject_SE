@@ -7,6 +7,7 @@ This program is distributed WITHOUT ANY WARRANTY.
 #include "stdafx.h"
 #include "Renderer.h"
 #include "FirstLevel.h"
+#include "GameSave.h"
 #include "QuestJournal.h"
 #include "SceneGraph.h"
 #include "TreeCollisionGrid.h"
@@ -110,6 +111,7 @@ namespace
 	FirstLevel firstLevel(questJournal);
 	MonitorServer monitorServer;
 	bool inFirstLevel = false;
+	GameSave::RegionSeeds regionSeeds = {};
 	int width = 1280, height = 800;
 	bool keys[256] = {}, showMap = false, paused = false;
 	float elapsed = 0, completedAt = 0;
@@ -138,6 +140,7 @@ namespace
 	size_t page = 0;
 	std::wstring speaker;
 	std::function<void()> afterDialogue;
+	std::wstring pauseNotice;
 
 	struct Person
 	{
@@ -446,7 +449,10 @@ namespace
 	void EnterRegion(FirstLevel::Region region,
 	                 FirstLevel::Region from = FirstLevel::Region::Village)
 	{
-		uint32_t seed = static_cast<uint32_t>(FrameClock::now().time_since_epoch().count());
+		uint32_t& seed = regionSeeds[static_cast<size_t>(region)];
+		if (seed == 0)
+			seed =
+			    std::max(1u, static_cast<uint32_t>(FrameClock::now().time_since_epoch().count()));
 		firstLevel.Begin(seed, false, region, from);
 		questJournal.RecordTravel(from, region);
 		inFirstLevel = true;
@@ -2073,15 +2079,32 @@ namespace
 		if (showMap)
 			MiniMap(true);
 
-		if (paused)
-		{
-			renderer->Rect(0, 0, (float)width, (float)height, {.02f, .04f, .05f, .75f});
-			renderer->Text(width * .5f - 160, height * .5f - 50, L"여행을 잠시 멈췄습니다", Gold);
-			renderer->Text(
-			    width * .5f - 160, height * .5f, L"Esc 계속   R 새 게임   Q 종료", Cream);
-		}
 		questJournal.Draw(*renderer, width, height, WorldTravel::Region::Village);
 		renderer->Flush();
+	}
+
+	void AddPauseMenu(SceneGraph& scene)
+	{
+		scene.UI()
+		    .AddChild("PauseMenu")
+		    .SetDraw(
+		        [](Actor&, Renderer& r)
+		        {
+			        if (!paused)
+				        return;
+			        const float left = width * .5f - 240, top = height * .5f - 72;
+			        r.Rect(0,
+			               0,
+			               static_cast<float>(width),
+			               static_cast<float>(height),
+			               {.02f, .04f, .05f, .85f});
+			        r.Text(left, top, L"여행을 잠시 멈췄습니다", Gold);
+			        r.Text(left, top + 43, L"S 저장   L 불러오기   Esc 계속", Cream);
+			        r.Text(left, top + 76, inFirstLevel ? L"Q 종료" : L"R 새 게임   Q 종료", Cream);
+			        if (!pauseNotice.empty())
+				        r.Text(left, top + 118, pauseNotice, Teal);
+			        r.Flush();
+		        });
 	}
 
 	void UpdateFrame();
@@ -2140,10 +2163,11 @@ namespace
 		}
 	}
 
-	void Reset()
+	void Reset(bool introduction = true)
 	{
 		firstLevel.Reset();
 		inFirstLevel = false;
+		regionSeeds.fill(0);
 		player = VillagePoint({18, 50});
 		camera = player;
 		forestTrail.lastSafe = player;
@@ -2154,8 +2178,10 @@ namespace
 		elapsed = 0;
 		completedAt = 0;
 		paused = false;
+		pauseNotice.clear();
 		showMap = false;
 		choosing = false;
+		walking = false;
 		dialogue.clear();
 		afterDialogue = {};
 		for (int i = 0; i < PersonCount; ++i)
@@ -2173,11 +2199,87 @@ namespace
 			animals.push_back({animalHomes[i], animalHomes[i], i % 3, i * 1.73f, 0, 0, false});
 		ConfigureAnimals();
 		ClearGameplayInput();
-		Talk(
-		    L"지도 밖의 첫 걸음",
-		    {L"작은 마을 갈대여울. 숲 너머 호수에서 낯선 소리가 들려온다. 오늘은 그 목소리의 흔적을 찾아 떠나 보자.",
-		     L"WASD로 화면 방향에 맞춰 이동합니다. 주민이나 단서 가까이에서 E를 누르세요. 먼저 광장의 촌장 엘린을 찾아보세요.",
-		     L"J로 여행 일지를 열어 목표와 단서·선택을 확인하세요. 동쪽 돌문은 E로 들어갑니다. 기록은 지역을 오가도 유지됩니다."});
+		if (introduction)
+			Talk(
+			    L"지도 밖의 첫 걸음",
+			    {L"작은 마을 갈대여울. 숲 너머 호수에서 낯선 소리가 들려온다. 오늘은 그 목소리의 흔적을 찾아 떠나 보자.",
+			     L"WASD로 화면 방향에 맞춰 이동합니다. 주민이나 단서 가까이에서 E를 누르세요. 먼저 광장의 촌장 엘린을 찾아보세요.",
+			     L"J로 여행 일지를 열어 목표와 단서·선택을 확인하세요. 동쪽 돌문은 E로 들어갑니다. 기록은 지역을 오가도 유지됩니다."});
+	}
+
+	GameSave::State CaptureGame()
+	{
+		return {inFirstLevel ? firstLevel.CurrentRegion() : WorldTravel::Region::Village,
+		        inFirstLevel ? firstLevel.PlayerPosition() : player,
+		        elapsed,
+		        completedAt,
+		        regionSeeds,
+		        firstLevel.CaptureProgress(),
+		        questJournal};
+	}
+
+	void RestoreGame(const GameSave::State& state)
+	{
+		Reset(false);
+		questJournal = state.journal;
+		regionSeeds = state.seeds;
+		elapsed = state.elapsed;
+		completedAt = state.completedAt;
+		inFirstLevel = state.region != WorldTravel::Region::Village;
+		bool exactPosition = false;
+		if (inFirstLevel)
+		{
+			firstLevel.Begin(regionSeeds[static_cast<size_t>(state.region)],
+			                 false,
+			                 state.region,
+			                 WorldTravel::Region::None);
+			exactPosition = firstLevel.RestorePosition(state.position);
+		}
+		else
+		{
+			exactPosition = !WorldTravel::OuterEdge(state.position, MapWidth, MapHeight, 4) &&
+			                CanWalk(state.position);
+			if (exactPosition)
+				player = state.position;
+			camera = player;
+			if (!WorldTravel::OuterEdge(player, MapWidth, MapHeight, 12))
+				forestTrail.lastSafe = player;
+		}
+		firstLevel.RestoreProgress(state.progress);
+		lastFrame = FrameClock::now();
+		paused = true;
+		pauseNotice = exactPosition ? L"여행 기록을 불러왔습니다."
+		                            : L"기록을 불러와 안전한 지점으로 이동했습니다.";
+	}
+
+	void SavePausedGame(const std::filesystem::path& path)
+	{
+		const bool canSave = inFirstLevel ? firstLevel.CanSave() : dialogue.empty() && !choosing;
+		if (!canSave)
+		{
+			pauseNotice = L"대화·선택·시험이나 부활을 마친 뒤 저장하세요.";
+			return;
+		}
+		pauseNotice = GameSave::Save(path, CaptureGame())
+		                  ? L"여행 기록을 저장했습니다."
+		                  : L"저장하지 못했습니다. 기존 기록은 유지됩니다.";
+	}
+
+	void LoadPausedGame(const std::filesystem::path& path)
+	{
+		GameSave::State state;
+		switch (GameSave::Load(path, state))
+		{
+		case GameSave::LoadResult::Loaded:
+			RestoreGame(state);
+			break;
+		case GameSave::LoadResult::Missing:
+			pauseNotice = L"저장된 여행 기록이 없습니다.";
+			break;
+		case GameSave::LoadResult::Failed:
+			pauseNotice = L"저장 기록을 읽을 수 없어 현재 여행을 유지합니다.";
+			break;
+		}
 	}
 
 	void KeyDown(unsigned char input, int, int)
@@ -2189,9 +2291,28 @@ namespace
 			ClearGameplayInput();
 			return;
 		}
+		if (key == 27)
+		{
+			paused = !paused;
+			pauseNotice.clear();
+			ClearGameplayInput();
+			return;
+		}
+		if (paused)
+		{
+			if (key == 's')
+				SavePausedGame(GameSave::SlotPath());
+			else if (key == 'l')
+				LoadPausedGame(GameSave::SlotPath());
+			else if (key == 'r' && !inFirstLevel)
+				Reset();
+			else if (key == 'q')
+				glfwSetWindowShouldClose(gameWindow, GLFW_TRUE);
+			return;
+		}
 		if (key == 'j')
 		{
-			if (!paused && dialogue.empty() && !choosing && !showMap &&
+			if (dialogue.empty() && !choosing && !showMap &&
 			    (!inFirstLevel || firstLevel.CanOpenJournal()))
 			{
 				questJournal.Open();
@@ -2201,62 +2322,33 @@ namespace
 		}
 		if (inFirstLevel)
 		{
-			if (key == 27)
-			{
-				paused = !paused;
+			if (key == 'p')
+				postprocess = !postprocess;
+			bool storyWasOpen = firstLevel.IsStoryOpen();
+			bool leave = firstLevel.Key(key);
+			if (key == 'i' || key == 'm' || key == 'r' || storyWasOpen ||
+			    firstLevel.IsStoryOpen() || leave)
 				ClearGameplayInput();
-			}
-			else if (paused)
-			{
-				if (key == 'q')
-					glfwSetWindowShouldClose(gameWindow, GLFW_TRUE);
-			}
 			else
+				keys[key] = true;
+			if (leave)
 			{
-				if (key == 'p')
-					postprocess = !postprocess;
-				bool storyWasOpen = firstLevel.IsStoryOpen();
-				bool leave = firstLevel.Key(key);
-				if (key == 'i' || key == 'm' || key == 'r' || storyWasOpen ||
-				    firstLevel.IsStoryOpen() || leave)
-					ClearGameplayInput();
-				else
-					keys[key] = true;
-				if (leave)
+				FirstLevel::Exit exit = firstLevel.RequestedExit();
+				if (exit == FirstLevel::Exit::Village)
 				{
-					FirstLevel::Exit exit = firstLevel.RequestedExit();
-					if (exit == FirstLevel::Exit::Village)
-					{
-						questJournal.RecordTravel(firstLevel.CurrentRegion(),
-						                          WorldTravel::Region::Village);
-						inFirstLevel = false;
-						playerActor.SetWorldPosition(WorldTravel::VillageLanding);
-						camera = player;
-						forestTrail.lastSafe = player;
-						walking = false;
-						travelNotice = L"옛 교역로를 나와 갈대여울의 동쪽 길로 돌아왔습니다.";
-						travelNoticeTime = 5;
-					}
-					else
-						EnterRegion(exit, firstLevel.CurrentRegion());
+					questJournal.RecordTravel(firstLevel.CurrentRegion(),
+					                          WorldTravel::Region::Village);
+					inFirstLevel = false;
+					playerActor.SetWorldPosition(WorldTravel::VillageLanding);
+					camera = player;
+					forestTrail.lastSafe = player;
+					walking = false;
+					travelNotice = L"옛 교역로를 나와 갈대여울의 동쪽 길로 돌아왔습니다.";
+					travelNoticeTime = 5;
 				}
+				else
+					EnterRegion(exit, firstLevel.CurrentRegion());
 			}
-			return;
-		}
-		if (key == 27)
-		{
-			paused = !paused;
-			ClearGameplayInput();
-			return;
-		}
-
-		if (paused)
-		{
-			if (key == 'r')
-				Reset();
-
-			if (key == 'q')
-				glfwSetWindowShouldClose(gameWindow, GLFW_TRUE);
 			return;
 		}
 
@@ -2476,6 +2568,8 @@ int main()
 	}
 	BuildTutorialForest();
 	BuildTutorialScene();
+	AddPauseMenu(tutorialScene);
+	AddPauseMenu(firstLevel.Scene());
 	Reset();
 	monitorServer.Start();
 	PublishMonitorState();

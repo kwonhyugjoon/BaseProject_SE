@@ -45,6 +45,9 @@
     <ClInclude Include="AssetCache.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClInclude Include="GameSave.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClInclude Include="LevelModels.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
@@ -89,6 +92,9 @@
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClCompile Include="AssetCache.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClCompile Include="GameSave.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClCompile Include="LevelModels.cpp">

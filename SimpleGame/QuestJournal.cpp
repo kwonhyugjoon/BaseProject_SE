@@ -2,6 +2,8 @@
 #include "QuestJournal.h"
 #include <algorithm>
 #include <iterator>
+#include <istream>
+#include <ostream>
 
 namespace
 {
@@ -346,6 +348,102 @@ bool QuestJournal::ReportEnding()
 	if (m_Ending == Ending::None || m_EndingReported)
 		return false;
 	m_EndingReported = true;
+	return true;
+}
+
+void QuestJournal::WriteProgress(std::ostream& output) const
+{
+	output << static_cast<int>(m_Stage) << ' ' << m_LakeChoice << ' '
+	       << static_cast<int>(m_DwarfStage) << ' ' << m_DwarfChoice << ' '
+	       << static_cast<int>(m_DragonStage) << ' ' << m_DragonApproach << ' '
+	       << static_cast<int>(m_CoastStage) << ' ' << m_CoastChoice << ' '
+	       << static_cast<int>(m_ConfluenceStage) << ' ' << static_cast<int>(m_BoundaryStage) << ' '
+	       << static_cast<int>(m_Ending) << ' ' << m_EndingReported << '\n';
+
+	for (bool visited : m_Visited)
+		output << visited << ' ';
+	for (bool investigated : m_Investigated)
+		output << investigated << ' ';
+	output << m_Routes.size() << '\n';
+
+	for (const auto& route : m_Routes)
+		output << static_cast<int>(route.first) << ' ' << static_cast<int>(route.second) << '\n';
+}
+
+bool QuestJournal::ReadProgress(std::istream& input)
+{
+	QuestJournal loaded;
+	const auto readEnum = [&input](auto& value, auto maximum)
+	{
+		int index = 0;
+		if (!(input >> index) || index < 0 || index > static_cast<int>(maximum))
+			return false;
+		value = static_cast<decltype(maximum)>(index);
+		return true;
+	};
+	const auto readChoice = [&input](int& value, int maximum)
+	{
+		return (input >> value) && value >= 0 && value <= maximum;
+	};
+	if (!readEnum(loaded.m_Stage, Stage::Complete) || !readChoice(loaded.m_LakeChoice, 2) ||
+	    !readEnum(loaded.m_DwarfStage, DwarfStage::Complete) ||
+	    !readChoice(loaded.m_DwarfChoice, 2) ||
+	    !readEnum(loaded.m_DragonStage, DragonStage::Complete) ||
+	    !readChoice(loaded.m_DragonApproach, 3) ||
+	    !readEnum(loaded.m_CoastStage, CoastStage::Complete) ||
+	    !readChoice(loaded.m_CoastChoice, 2) ||
+	    !readEnum(loaded.m_ConfluenceStage, ConfluenceStage::Complete) ||
+	    !readEnum(loaded.m_BoundaryStage, BoundaryStage::Complete) ||
+	    !readEnum(loaded.m_Ending, Ending::Exchange) || !(input >> loaded.m_EndingReported))
+		return false;
+	if ((loaded.m_LakeChoice != 0) != (loaded.m_Stage >= Stage::Return) ||
+	    (loaded.m_DwarfChoice != 0) != (loaded.m_DwarfStage == DwarfStage::Complete) ||
+	    (loaded.m_DragonApproach != 0) != (loaded.m_DragonStage >= DragonStage::Trial) ||
+	    (loaded.m_DragonStage == DragonStage::Trial && loaded.m_DragonApproach != 2) ||
+	    (loaded.m_CoastChoice != 0) != (loaded.m_CoastStage == CoastStage::Complete) ||
+	    loaded.m_ConfluenceStage < ConfluenceStage::Meeting ||
+	    loaded.m_BoundaryStage < BoundaryStage::Records ||
+	    (loaded.m_ConfluenceStage != ConfluenceStage::Meeting &&
+	     loaded.ConfluenceProgress() == ConfluenceStage::Locked) ||
+	    (loaded.m_BoundaryStage != BoundaryStage::Records &&
+	     loaded.BoundaryProgress() == BoundaryStage::Locked) ||
+	    (loaded.m_Ending != Ending::None && loaded.BoundaryProgress() != BoundaryStage::Complete) ||
+	    (loaded.m_Ending == Ending::Exchange && !loaded.CanArrangeExchange()) ||
+	    (loaded.m_EndingReported && loaded.m_Ending == Ending::None))
+		return false;
+
+	for (bool& visited : loaded.m_Visited)
+		if (!(input >> visited))
+			return false;
+	for (bool& investigated : loaded.m_Investigated)
+		if (!(input >> investigated))
+			return false;
+	if (!loaded.Visited(Region::Village) || loaded.Visited(Region::None))
+		return false;
+	for (size_t i = 0; i < RegionCount; ++i)
+	{
+		const auto region = static_cast<Region>(i);
+		if (loaded.m_Investigated[i] &&
+		    (!loaded.m_Visited[i] ||
+		     std::find(std::begin(SurveyRegions), std::end(SurveyRegions), region) ==
+		         std::end(SurveyRegions)))
+			return false;
+	}
+
+	size_t routeCount = 0;
+	if (!(input >> routeCount) || routeCount >= RegionCount * RegionCount)
+		return false;
+	for (size_t i = 0; i < routeCount; ++i)
+	{
+		Region from = Region::None, to = Region::None;
+		if (!readEnum(from, Region::Boundary) || !readEnum(to, Region::Boundary) ||
+		    !loaded.Visited(from) || !loaded.Visited(to))
+			return false;
+		loaded.RecordTravel(from, to);
+		if (loaded.m_Routes.size() != i + 1)
+			return false;
+	}
+	*this = std::move(loaded);
 	return true;
 }
 

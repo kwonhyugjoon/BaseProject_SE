@@ -46,7 +46,7 @@ std::filesystem::path ResourcePath(const char* relative)
 	return ExecutableDirectory() / relative;
 }
 
-std::filesystem::path CacheDirectory()
+static std::filesystem::path AppDirectory(bool cache)
 {
 	std::filesystem::path root;
 #ifdef _WIN32
@@ -56,17 +56,28 @@ std::filesystem::path CacheDirectory()
 		root = folder;
 #elif defined(__APPLE__)
 	if (const char* home = std::getenv("HOME"))
-		root = std::filesystem::path(home) / "Library/Caches";
+		root = std::filesystem::path(home) /
+		       (cache ? "Library/Caches" : "Library/Application Support");
 #else
-	if (const char* cache = std::getenv("XDG_CACHE_HOME"))
-		root = cache;
+	if (const char* base = std::getenv(cache ? "XDG_CACHE_HOME" : "XDG_DATA_HOME"))
+		root = base;
 	else if (const char* home = std::getenv("HOME"))
-		root = std::filesystem::path(home) / ".cache";
+		root = std::filesystem::path(home) / (cache ? ".cache" : ".local/share");
 #endif
 	if (root.empty())
 		return {};
-	root /= "BaseProject_SE/Cache";
+	root /= cache ? "BaseProject_SE/Cache" : "BaseProject_SE/Saves";
 	std::error_code error;
 	std::filesystem::create_directories(root, error);
 	return error ? std::filesystem::path() : root;
+}
+
+std::filesystem::path CacheDirectory()
+{
+	return AppDirectory(true);
+}
+
+std::filesystem::path SaveDirectory()
+{
+	return AppDirectory(false);
 }

@@ -10,6 +10,11 @@
 struct MonitorSnapshot;
 class QuestJournal;
 
+namespace GameSave
+{
+	struct Progress;
+}
+
 class FirstLevel
 {
   public:
@@ -32,6 +37,11 @@ class FirstLevel
 	           Region from = Region::Village);
 	bool Update(float seconds, const bool* keys);
 	bool Key(unsigned char key);
+	bool CanSave() const;
+	Point PlayerPosition() const;
+	GameSave::Progress CaptureProgress() const;
+	void RestoreProgress(const GameSave::Progress& progress);
+	bool RestorePosition(Point position);
 
 	bool CanOpenJournal() const
 	{

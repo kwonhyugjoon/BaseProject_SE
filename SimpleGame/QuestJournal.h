@@ -1,6 +1,7 @@
 #pragma once
 #include "WorldTravel.h"
 #include <array>
+#include <iosfwd>
 #include <utility>
 
 class QuestJournal
@@ -112,6 +113,8 @@ class QuestJournal
 	const wchar_t* EndingName() const;
 	bool EndingReported() const;
 	bool ReportEnding();
+	void WriteProgress(std::ostream& output) const;
+	bool ReadProgress(std::istream& input);
 	bool CanTravel(WorldTravel::Region from, WorldTravel::Region to) const;
 	const Stage& TutorialStage() const;
 	const int& LakeChoice() const;

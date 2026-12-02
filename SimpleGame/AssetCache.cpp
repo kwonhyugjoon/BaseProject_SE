@@ -33,7 +33,25 @@ bool LoadAssetCache(const wchar_t* name,
                     size_t maximumBytes,
                     std::vector<unsigned char>& data)
 {
+	return ReadCheckedFile(CachePath(name), version, maximumBytes, data);
+}
+
+bool SaveAssetCache(const wchar_t* name, uint32_t version, const std::vector<unsigned char>& data)
+{
 	auto path = CachePath(name);
+	if (path.empty())
+		return false;
+	if (WriteCheckedFile(path, version, data))
+		return true;
+	std::cerr << "Asset cache could not be saved; using generated assets in memory.\n";
+	return false;
+}
+
+bool ReadCheckedFile(const std::filesystem::path& path,
+                     uint32_t version,
+                     size_t maximumBytes,
+                     std::vector<unsigned char>& data)
+{
 	if (path.empty())
 		return false;
 	std::ifstream file(path, std::ios::binary);
@@ -49,9 +67,10 @@ bool LoadAssetCache(const wchar_t* name,
 	return true;
 }
 
-bool SaveAssetCache(const wchar_t* name, uint32_t version, const std::vector<unsigned char>& data)
+bool WriteCheckedFile(const std::filesystem::path& path,
+                      uint32_t version,
+                      const std::vector<unsigned char>& data)
 {
-	auto path = CachePath(name);
 	if (path.empty())
 		return false;
 	auto temporary = path;
@@ -80,8 +99,6 @@ bool SaveAssetCache(const wchar_t* name, uint32_t version, const std::vector<uns
 	{
 		std::error_code error;
 		std::filesystem::remove(temporary, error);
-		std::cerr << "Asset cache could not be saved; using generated assets in memory.\n";
-		return false;
 	}
-	return true;
+	return replaced;
 }

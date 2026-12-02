@@ -167,6 +167,7 @@
     <ClInclude Include="TreeCollisionGrid.h" />
     <ClInclude Include="SceneGraph.h" />
     <ClInclude Include="AssetCache.h" />
+    <ClInclude Include="GameSave.h" />
     <ClInclude Include="LevelModels.h" />
     <ClInclude Include="FirstLevel.h" />
     <ClInclude Include="WorldTravel.h" />
@@ -185,6 +186,7 @@
     <ClCompile Include="Actor.cpp" />
     <ClCompile Include="SceneGraph.cpp" />
     <ClCompile Include="AssetCache.cpp" />
+    <ClCompile Include="GameSave.cpp" />
     <ClCompile Include="LevelModels.cpp" />
     <ClCompile Include="VillageModels.cpp" />
     <ClCompile Include="FirstLevel.cpp" />

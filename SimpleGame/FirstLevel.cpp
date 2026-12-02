@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "FirstLevel.h"
+#include "GameSave.h"
 #include "QuestJournal.h"
 #include "MonitorState.h"
 #include <algorithm>
@@ -523,6 +524,55 @@ void FirstLevel::ResetProgress()
 	m_RevivalDebt = 0;
 }
 
+bool FirstLevel::CanSave() const
+{
+	return !IsStoryOpen() && m_TrialWaves == 0 && m_Hp > 0;
+}
+
+Point FirstLevel::PlayerPosition() const
+{
+	return m_Player;
+}
+
+GameSave::Progress FirstLevel::CaptureProgress() const
+{
+	return {m_Experience,
+	        m_Hp,
+	        m_Coins,
+	        m_Shards,
+	        m_Kills,
+	        m_RevivalDebt,
+	        m_Materials,
+	        {static_cast<int>(m_Gear[0]), static_cast<int>(m_Gear[1])}};
+}
+
+void FirstLevel::RestoreProgress(const GameSave::Progress& progress)
+{
+	m_Level = 1;
+	m_Experience = progress.experience;
+	while (m_Level < 10 && m_Experience >= ExperienceAt(m_Level + 1))
+		++m_Level;
+	m_Hp = std::min(progress.health, MaxHp());
+	m_Coins = progress.coins;
+	m_Shards = progress.shards;
+	m_Kills = progress.kills;
+	m_RevivalDebt = progress.revivalDebt;
+	m_Materials = progress.materials;
+	for (size_t i = 0; i < m_Gear.size(); ++i)
+		m_Gear[i] = static_cast<GearState>(progress.gear[i]);
+}
+
+bool FirstLevel::RestorePosition(Point position)
+{
+	constexpr float width = Columns * TileSize, height = Rows * TileSize;
+	const bool valid = std::isfinite(position.x) && std::isfinite(position.y) &&
+	                   !WorldTravel::OuterEdge(position, width, height, 4) && Walkable(position);
+	m_Player = m_Camera = valid ? position : Camp;
+	m_ReturnTrail.lastSafe = WorldTravel::OuterEdge(m_Player, width, height, 12) ? Camp : m_Player;
+	m_FlowTarget = -1;
+	return valid;
+}
+
 void FirstLevel::ClearInput()
 {
 	m_AttackQueued = false;
@@ -567,7 +617,7 @@ void FirstLevel::Begin(uint32_t seed, bool resetProgress, Region region, Region 
 	m_ReturnedFromEdge = false;
 	m_Seed = seed ? seed : 1;
 	m_Random = m_Seed;
-	if (!m_Initialized || resetProgress)
+	if (resetProgress)
 		ResetProgress();
 	ClearInput();
 	m_Models.Load();
@@ -2402,25 +2452,21 @@ void FirstLevel::DrawHud(Renderer& r, int width, int height, bool paused)
 		if (m_MessageTime > 0)
 			r.Text(x + 22, y + 385, m_Message, Cream);
 	}
-	if (paused || m_Hp <= 0)
+	if (!paused && m_Hp <= 0)
 	{
 		r.Rect(
 		    0, 0, static_cast<float>(width), static_cast<float>(height), {.02f, .035f, .03f, .85f});
-		r.Text(width * .5f - 220,
-		       height * .5f - 30,
-		       paused ? L"일시정지 · Esc로 계속" : L"원정 실패 · 체력이 모두 소진되었습니다.",
-		       Gold);
+		r.Text(
+		    width * .5f - 220, height * .5f - 30, L"원정 실패 · 체력이 모두 소진되었습니다.", Gold);
 		r.Text(width * .5f - 220,
 		       height * .5f + 12,
-		       paused ? L"Q: 게임 종료"
-		              : L"[R] 부활 · 동전 " + std::to_wstring(RevivalCost) +
-		                    L"개 · 현재 지역 야영지에서 체력 절반",
+		       L"[R] 부활 · 동전 " + std::to_wstring(RevivalCost) +
+		           L"개 · 현재 지역 야영지에서 체력 절반",
 		       Cream);
-		if (!paused)
-			r.Text(width * .5f - 220,
-			       height * .5f + 44,
-			       L"부족한 동전은 이후 획득하는 동전으로 갚습니다.",
-			       Cream);
+		r.Text(width * .5f - 220,
+		       height * .5f + 44,
+		       L"부족한 동전은 이후 획득하는 동전으로 갚습니다.",
+		       Cream);
 	}
 
 	if (IsStoryOpen() && !paused)
