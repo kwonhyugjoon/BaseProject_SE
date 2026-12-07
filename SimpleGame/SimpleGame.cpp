@@ -112,7 +112,9 @@ namespace
 	MonitorServer monitorServer;
 	bool inFirstLevel = false;
 	GameSave::RegionSeeds regionSeeds = {};
-	int width = 1280, height = 800;
+	constexpr int ViewWidth = 16, ViewHeight = 9, DefaultViewUnits = 100;
+	int width = ViewWidth * DefaultViewUnits, height = ViewHeight * DefaultViewUnits;
+	int outputX = 0, outputY = 0;
 	bool keys[256] = {}, showMap = false, paused = false;
 	float elapsed = 0, completedAt = 0;
 	using FrameClock = std::chrono::steady_clock;
@@ -397,7 +399,7 @@ namespace
 		{
 			float a = i * 2 * Pi / segments;
 			points.push_back(Project({p.x + rx * std::cos(a), p.y + ry * std::sin(a)}, z));
-			if (material == Material::Water)
+			if (material == Material::Water || material == Material::Trail)
 				uv.push_back({std::cos(a), std::sin(a)});
 		}
 		renderer->Polygon(points, c, material, uv);
@@ -1038,29 +1040,23 @@ namespace
 	void BuildTutorialForest()
 	{
 		CompactVillageLayout();
-		// Preserve the existing forest and fill unused ground without covering roads or landmarks.
-		for (int i = 0; i < 4400 * MapWidth * MapHeight / (304 * 264); ++i)
-		{
-			Point p = {3 + static_cast<float>((i * 37) % (MapWidth - 6)),
-			           3 + static_cast<float>((i * 23) % (MapHeight - 6))};
-			if (!ForestClearing(p))
-				trees.emplace_back(p, .8f + (i % 5) * .1f, i % 4 == 0 ? 1 : 0);
-		}
-		RebuildTreeSpatialData();
 		for (int y = -WorldTravel::VisualMargin; y < MapHeight + WorldTravel::VisualMargin; y += 5)
 			for (int x = -WorldTravel::VisualMargin; x < MapWidth + WorldTravel::VisualMargin;
 			     x += 5)
 			{
-				bool outside = x < 0 || y < 0 || x >= MapWidth || y >= MapHeight;
-				if (!outside && ((x + WorldTravel::VisualMargin) % 10 != 0 ||
-				                 (y + WorldTravel::VisualMargin) % 10 != 0))
+				using WorldTravel::SceneryVariation;
+				const float density = SceneryVariation((x + 100) / 18, (y + 100) / 18, 0);
+				if (SceneryVariation(x, y, 1) < .06f + .37f * density * density)
 					continue;
-				Point p = {x + .6f * std::sin(y * 1.7f), y + .6f * std::cos(x * 2.3f)};
+				Point p = {x + 5.f * SceneryVariation(x, y, 2),
+				           y + 5.f * SceneryVariation(x, y, 3)};
 				if (ForestClearing(p) || treeCollision.Blocks(p))
 					continue;
-				trees.emplace_back(p, 1.f, (x + y) % 3 == 0 ? 1 : 0);
+				const float scale = .74f + .54f * SceneryVariation(x, y, 4);
+				trees.emplace_back(p, scale, SceneryVariation(x, y, 5) < .28f ? 1 : 0);
 				treeCollision.Add(p);
 			}
+		RebuildTreeSpatialData();
 	}
 
 	void CastShadow(Point p, float radius, float objectHeight)
@@ -1482,6 +1478,7 @@ namespace
 	void DrawPath(const Point* points, int count, float radius)
 	{
 		Color earth = {.48f, .39f, .25f, 1};
+		radius *= 1.24f;
 
 		for (int i = 1; i < count; ++i)
 		{
@@ -1493,8 +1490,9 @@ namespace
 			                   Project({b.x - n.x, b.y - n.y}),
 			                   Project({a.x - n.x, a.y - n.y})},
 			                  earth,
-			                  Material::Dirt);
-			GroundEllipse(b, radius, radius, earth, 0, Material::Dirt);
+			                  Material::Trail,
+			                  {{-1, 0}, {-1, 0}, {1, 0}, {1, 0}});
+			GroundEllipse(b, radius, radius, earth, 0, Material::Trail);
 		}
 	}
 
@@ -1595,20 +1593,14 @@ namespace
 			for (int x = -WorldTravel::VisualMargin; x < MapWidth + WorldTravel::VisualMargin;
 			     x += 8)
 			{
-				float shade = std::sin(x * .05f) * .024f + std::cos(y * .07f) * .02f;
 				PlacedActor(groundActors, {(float)x, (float)y})
 				    .SetDraw(
-				        [shade](Actor& actor, Renderer&)
+				        [](Actor& actor, Renderer&)
 				        {
 					        Point p = actor.WorldPosition();
 					        if (Visible({p.x + 4, p.y + 4}, 260))
-						        GroundQuad(p.x,
-						                   p.y,
-						                   8,
-						                   8,
-						                   {.28f + shade, .38f + shade, .23f, 1},
-						                   0,
-						                   Material::Grass);
+						        GroundQuad(
+						            p.x, p.y, 8, 8, {.28f, .38f, .23f, 1}, 0, Material::Grass);
 				        });
 			}
 		auto path = [](const Point* points, int count, float radius)
@@ -2485,10 +2477,15 @@ namespace
 
 	void Resize(int w, int h)
 	{
-		if (w > 0 && h > 0)
+		const int units = std::min(w / ViewWidth, h / ViewHeight);
+		if (units > 0)
 		{
-			width = w;
-			height = h;
+			width = units * ViewWidth;
+			height = units * ViewHeight;
+			outputX = (w - width) / 2;
+			outputY = (h - height) / 2;
+			if (renderer)
+				renderer->SetOutputOrigin(outputX, outputY);
 		}
 	}
 
@@ -2526,6 +2523,18 @@ int main()
 	glfwWindowHint(GLFW_DEPTH_BITS, 0);
 	glfwWindowHint(GLFW_STENCIL_BITS, 0);
 	glfwWindowHint(GLFW_ALPHA_BITS, 0);
+	int workX = 0, workY = 0, workWidth = 0, workHeight = 0;
+	if (GLFWmonitor* monitor = glfwGetPrimaryMonitor())
+	{
+		glfwGetMonitorWorkarea(monitor, &workX, &workY, &workWidth, &workHeight);
+		const int units = std::min(
+		    {DefaultViewUnits, (workWidth - 32) / ViewWidth, (workHeight - 80) / ViewHeight});
+		if (units > 0)
+		{
+			width = units * ViewWidth;
+			height = units * ViewHeight;
+		}
+	}
 	gameWindow =
 	    glfwCreateWindow(width, height, "Reedmere - The First Uncharted Step", nullptr, nullptr);
 	if (!gameWindow)
@@ -2546,7 +2555,12 @@ int main()
 	}
 	// Some drivers expose a benign core-profile error during loader initialization.
 	glGetError();
-	glfwSetWindowSizeLimits(gameWindow, 1100, 700, GLFW_DONT_CARE, GLFW_DONT_CARE);
+	glfwSetWindowAspectRatio(gameWindow, ViewWidth, ViewHeight);
+	glfwSetWindowSizeLimits(
+	    gameWindow, std::min(width, 1024), std::min(height, 576), GLFW_DONT_CARE, GLFW_DONT_CARE);
+	if (workWidth > 0 && workHeight > 0)
+		glfwSetWindowPos(
+		    gameWindow, workX + (workWidth - width) / 2, workY + (workHeight - height) / 2);
 	glfwSetFramebufferSizeCallback(gameWindow,
 	                               [](GLFWwindow*, int w, int h)
 	                               {
@@ -2554,9 +2568,12 @@ int main()
 	                               });
 	glfwSetKeyCallback(gameWindow, WindowKey);
 	glfwSetWindowFocusCallback(gameWindow, FocusChanged);
-	glfwGetFramebufferSize(gameWindow, &width, &height);
+	int pixelWidth = 0, pixelHeight = 0;
+	glfwGetFramebufferSize(gameWindow, &pixelWidth, &pixelHeight);
+	Resize(pixelWidth, pixelHeight);
 
 	renderer = new Renderer(width, height);
+	renderer->SetOutputOrigin(outputX, outputY);
 	if (!renderer->IsInitialized())
 	{
 		std::cerr << "Shader or font initialization failed. Check Shaders/ and Fonts/.\n";

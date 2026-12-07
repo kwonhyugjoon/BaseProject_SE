@@ -171,6 +171,7 @@ class FirstLevel
 	int m_Width = 1280, m_Height = 800;
 	bool m_Paused = false;
 	std::array<Tile, Columns * Rows> m_Tiles;
+	std::array<float, (Columns + 1) * (Rows + 1)> m_RoadCoverage = {};
 	std::array<int, Columns * Rows> m_Distance;
 	std::vector<Enemy> m_Enemies;
 	std::vector<Drop> m_Drops;
@@ -220,6 +221,7 @@ class FirstLevel
 	bool ClearLine(Point from, Point to) const;
 	bool SafeExit(Point position, float margin = 9) const;
 	bool OnTravelRoad(Point position) const;
+	float TravelRoadDistance(Point position) const;
 	int NearbyExit() const;
 	void Move(Point& position, Point delta);
 	void RebuildFlow();

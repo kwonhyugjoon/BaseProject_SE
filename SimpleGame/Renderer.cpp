@@ -225,12 +225,21 @@ void Renderer::Begin(int width, int height, float time, Point worldOrigin)
 	m_WorldOrigin = worldOrigin;
 	m_Vertices.clear();
 	glBindFramebuffer(GL_FRAMEBUFFER, m_TargetsReady ? m_Framebuffer : 0);
-	glViewport(0, 0, width, height);
+	glViewport(m_TargetsReady ? 0 : m_OutputX, m_TargetsReady ? 0 : m_OutputY, width, height);
 	glDisable(GL_DEPTH_TEST);
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	if (!m_TargetsReady)
+	{
+		glClearColor(0, 0, 0, 1);
+		glClear(GL_COLOR_BUFFER_BIT);
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(m_OutputX, m_OutputY, width, height);
+	}
 	glClearColor(.055f, .105f, .12f, 1);
 	glClear(GL_COLOR_BUFFER_BIT);
+	if (!m_TargetsReady)
+		glDisable(GL_SCISSOR_TEST);
 }
 
 void Renderer::Polygon(const std::vector<Point>& points,
@@ -386,6 +395,9 @@ void Renderer::FinishWorld(bool postprocess)
 	if (!m_TargetsReady)
 		return;
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glClearColor(0, 0, 0, 1);
+	glClear(GL_COLOR_BUFFER_BIT);
+	glViewport(m_OutputX, m_OutputY, m_Width, m_Height);
 	glDisable(GL_BLEND);
 	glUseProgram(m_Post);
 	glActiveTexture(GL_TEXTURE0);

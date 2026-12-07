@@ -208,8 +208,10 @@ int main(int argc, char** argv)
 		firstLevel.Draw(r, width, height, true, false);
 		glFinish();
 		assert(glGetError() == GL_NO_ERROR);
-		renderer = nullptr;
-		for (auto region : {WorldTravel::Region::Highlands, WorldTravel::Region::DragonRoost})
+		for (auto region : {WorldTravel::Region::Highlands,
+		                    WorldTravel::Region::DragonRoost,
+		                    WorldTravel::Region::MistShore,
+		                    WorldTravel::Region::Boundary})
 		{
 			firstLevel.Begin(43, false, region);
 			firstLevel.Scene().World().Find("Player")->SetWorldPosition(WorldTravel::SurveyStone);
@@ -218,11 +220,24 @@ int main(int argc, char** argv)
 			glFinish();
 			assert(glGetError() == GL_NO_ERROR);
 		}
+
+		// Simulate a window manager applying a non-16:9 framebuffer on maximize.
+		glfwSetWindowSize(gameWindow, 1200, 800);
+		glfwPollEvents();
+		int framebufferWidth = 0, framebufferHeight = 0;
+		glfwGetFramebufferSize(gameWindow, &framebufferWidth, &framebufferHeight);
+		Resize(framebufferWidth, framebufferHeight);
+		assert(width * ViewHeight == height * ViewWidth && outputY > 0);
+		drawVillage();
+		std::array<unsigned char, 4> edge = {};
+		glReadPixels(framebufferWidth / 2, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, edge.data());
+		assert(edge[0] == 0 && edge[1] == 0 && edge[2] == 0);
+		assert(glGetError() == GL_NO_ERROR);
+		renderer = nullptr;
 	}
 	assert(!glIsTexture(releasedFont) && !glIsBuffer(releasedBuffer));
 	glfwDestroyWindow(gameWindow);
 	gameWindow = nullptr;
 	glfwTerminate();
-	puts(
-	    "PASS: hidden GLFW/OpenGL context, shaders, Korean text, village, dwarf city, highlands and dragon roost.");
+	puts("PASS: hidden GLFW/OpenGL context, Korean text, six rendered regions and 16:9 framing.");
 }

@@ -30,7 +30,9 @@ enum class Material
 	Foliage,
 	Flame,
 	Pond,
-	Font
+	Font,
+	Trail,
+	MeadowTrail
 };
 
 struct ModelVertex
@@ -51,6 +53,12 @@ class Renderer
 
 	void Begin(int width, int height, float time, Point worldOrigin);
 	void FinishWorld(bool postprocess);
+
+	void SetOutputOrigin(int x, int y)
+	{
+		m_OutputX = x;
+		m_OutputY = y;
+	}
 
 	void SetDrawOffset(Point offset)
 	{
@@ -85,6 +93,7 @@ class Renderer
 	GLint m_Viewport = -1, m_Time = -1, m_Origin = -1, m_PostScene = -1, m_PostTexel = -1,
 	      m_PostEnabled = -1;
 	int m_Width, m_Height;
+	int m_OutputX = 0, m_OutputY = 0;
 	float m_Elapsed = 0;
 	Point m_WorldOrigin = {0, 0};
 	Point m_DrawOffset = {0, 0};

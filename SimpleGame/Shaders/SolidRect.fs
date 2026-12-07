@@ -57,17 +57,33 @@ void main()
 		return;
 	}
 
-	if (v_Material == 1) // Grass, clumps and small dried blades.
+	if (v_Material == 1 || v_Material == 14)
 	{
-		float patch = noise(p * 0.7), grain = noise(p * 16.0);
-		c *= 0.78 + patch * 0.34 + grain * 0.17;
-		c += vec3(0.09, 0.07, 0.01) * smoothstep(0.74, 0.92, noise(p * vec2(18, 4)));
+		vec2 ground = v_World;
+		float meadow = noise(ground * 0.17), clumps = noise(ground * 1.5);
+		float blades = noise(ground * vec2(13.0, 7.0));
+		c *= 0.79 + meadow * 0.27 + clumps * 0.14;
+		c += vec3(0.10, 0.075, 0.016) * smoothstep(0.60, 0.93, blades) * (0.3 + clumps);
+		if (v_Material == 14)
+		{
+			float cover = smoothstep(0.12, 0.88, v_UV.x + (clumps - 0.5) * 0.2);
+			vec3 earth = vec3(0.47, 0.385, 0.255) * (0.88 + clumps * 0.20 + blades * 0.09);
+			c = mix(c, earth, cover);
+		}
 	}
-	else if (v_Material == 2) // Compacted earth with gravel and cart ruts.
+	else if (v_Material == 2 || v_Material == 13)
 	{
+		if (v_Material == 13)
+			p = v_World;
 		float gravel = smoothstep(0.68, 0.78, noise(p * 13.0));
 		c *= 0.83 + noise(p * 2.5) * 0.25 + gravel * 0.22;
-		c *= 1.0 - 0.10 * pow(abs(sin(p.x * 5.0 + noise(p) * 0.3)), 20.0);
+		if (v_Material == 13)
+		{
+			float edge = length(v_UV);
+			alpha *= 1.0 - smoothstep(0.62 + gravel * 0.08, 1.0, edge);
+		}
+		else
+			c *= 1.0 - 0.10 * pow(abs(sin(p.x * 5.0 + noise(p) * 0.3)), 20.0);
 	}
 	else if (v_Material == 3) // Staggered, uneven fieldstone paving.
 	{

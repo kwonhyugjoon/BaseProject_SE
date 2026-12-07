@@ -15,38 +15,103 @@ namespace
 {
 	using Region = WorldTravel::Region;
 
-	void FinishRegionalStories()
+	void FinishDialogue()
 	{
-		for (auto step : {Elder, Scout, Rune, Fragment, Fisher})
-			assert(questJournal.CompleteStep(step));
-		assert(questJournal.ChooseLake(2) && questJournal.CompleteStep(Return));
-		EnterRegion(Region::Passage);
-		EnterRegion(Region::Basin, Region::Passage);
-		assert(questJournal.Investigate(Region::Basin));
-		EnterRegion(Region::EchoHall, Region::Basin);
-		EnterRegion(Region::StoneRidge, Region::EchoHall);
-		assert(questJournal.Investigate(Region::StoneRidge) && questJournal.StartDwarfStory());
-		EnterRegion(Region::DwarfMine, Region::StoneRidge);
-		assert(questJournal.ReadDwarfRecord());
-		EnterRegion(Region::DwarfCity, Region::DwarfMine);
-		assert(questJournal.HearDwarfCouncil() && questJournal.ChooseDwarf(1));
-		EnterRegion(Region::Highlands, Region::Basin);
-		assert(questJournal.StartDragonStory() && questJournal.ReadDragonTrace());
-		EnterRegion(Region::DragonRoost, Region::Highlands);
-		assert(questJournal.HearDragon() && questJournal.ChooseDragon(1) &&
-		       questJournal.ReadDragonMemory());
-		EnterRegion(Region::MistShore, Region::EchoHall);
-		assert(questJournal.Investigate(Region::MistShore) && questJournal.HearCoastDream());
-		EnterRegion(Region::TidalRuins, Region::MistShore);
-		assert(questJournal.ReadTidalShrine() && questJournal.ChooseCoast(1));
-		EnterRegion(Region::Confluence, Region::Basin);
-		assert(questJournal.HearConfluenceBriefing() && questJournal.ReadConfluenceChart());
-		EnterRegion(Region::Boundary, Region::Confluence);
-		assert(questJournal.ReadBoundaryRecords() && questJournal.ExamineBoundarySeal() &&
-		       questJournal.ChooseEnding(QuestJournal::Ending::Exchange));
-		EnterRegion(Region::Confluence, Region::Boundary);
-		assert(questJournal.ReportEnding());
-		EnterRegion(Region::Boundary, Region::Confluence);
+		while (!dialogue.empty() || !firstLevel.m_Dialogue.empty())
+			KeyDown('e', 0, 0);
+	}
+
+	void UseAt(Point position)
+	{
+		(inFirstLevel ? firstLevel.m_Player : player) = position;
+		KeyDown('e', 0, 0);
+		FinishDialogue();
+	}
+
+	void TravelTo(Region destination)
+	{
+		const Region current = inFirstLevel ? firstLevel.CurrentRegion() : Region::Village;
+		const auto& exits = WorldTravel::Exits(current);
+		const auto gate = std::find_if(exits.begin(),
+		                               exits.end(),
+		                               [destination](const WorldTravel::ExitLink& link)
+		                               {
+			                               return link.destination == destination;
+		                               });
+		assert(gate != exits.end());
+		UseAt(gate->position);
+		assert((inFirstLevel ? firstLevel.CurrentRegion() : Region::Village) == destination);
+	}
+
+	void FinishJourney()
+	{
+		for (Point target : {people[0].p, people[1].p, rune, fragment, people[2].p, shrine})
+			UseAt(target);
+		assert(choosing);
+		KeyDown('2', 0, 0);
+		FinishDialogue();
+		UseAt(people[0].p);
+		assert(questJournal.TutorialStage() == Complete);
+		TravelTo(Region::Passage);
+		TravelTo(Region::Basin);
+		UseAt(WorldTravel::SurveyStone);
+
+		TravelTo(Region::Highlands);
+		UseAt(firstLevel.m_StoryContact->WorldPosition());
+		UseAt(firstLevel.m_DragonTrace->WorldPosition());
+		TravelTo(Region::DragonRoost);
+		UseAt(firstLevel.m_StoryContact->WorldPosition());
+		KeyDown('1', 0, 0);
+		FinishDialogue();
+		assert(questJournal.DragonChoice() == 1);
+		TravelTo(Region::Highlands);
+		TravelTo(Region::Basin);
+		TravelTo(Region::EchoHall);
+		TravelTo(Region::MistShore);
+		UseAt(WorldTravel::SurveyStone);
+		UseAt(firstLevel.m_StoryContact->WorldPosition());
+		TravelTo(Region::TidalRuins);
+		UseAt(firstLevel.m_StoryContact->WorldPosition());
+		KeyDown('1', 0, 0);
+		FinishDialogue();
+		assert(questJournal.CoastChoice() == 1);
+		TravelTo(Region::MistShore);
+		TravelTo(Region::EchoHall);
+		TravelTo(Region::Basin);
+		TravelTo(Region::Confluence);
+		UseAt(firstLevel.m_StoryContact->WorldPosition());
+		UseAt(WorldTravel::SurveyStone);
+		TravelTo(Region::Boundary);
+		UseAt(firstLevel.m_StoryContact->WorldPosition());
+		UseAt(WorldTravel::SurveyStone);
+		UseAt(WorldTravel::SurveyStone);
+		KeyDown('3', 0, 0);
+		assert(firstLevel.m_ChoosingSeal &&
+		       questJournal.SealDecision() == QuestJournal::Ending::None);
+		KeyDown('e', 0, 0);
+		TravelTo(Region::Confluence);
+
+		TravelTo(Region::Highlands);
+		TravelTo(Region::DragonRoost);
+		TravelTo(Region::StoneRidge);
+		UseAt(WorldTravel::SurveyStone);
+		UseAt(firstLevel.m_StoryContact->WorldPosition());
+		TravelTo(Region::DwarfMine);
+		UseAt(firstLevel.m_StoryContact->WorldPosition());
+		TravelTo(Region::DwarfCity);
+		UseAt(firstLevel.m_StoryContact->WorldPosition());
+		KeyDown('1', 0, 0);
+		assert(questJournal.CanArrangeExchange());
+		TravelTo(Region::Confluence);
+		TravelTo(Region::Boundary);
+		UseAt(WorldTravel::SurveyStone);
+		KeyDown('3', 0, 0);
+		FinishDialogue();
+		assert(questJournal.SealDecision() == QuestJournal::Ending::Exchange);
+		TravelTo(Region::Confluence);
+		UseAt(firstLevel.m_StoryContact->WorldPosition());
+		assert(questJournal.EndingReported());
+		TravelTo(Region::Boundary);
 	}
 }
 
@@ -79,7 +144,7 @@ int main()
 	KeyDown(27, 0, 0);
 	assert(!paused);
 
-	FinishRegionalStories();
+	FinishJourney();
 	firstLevel.RestoreProgress({305, 79, 27, 6, 8, 10, {3, 0, 1, 0, 0, 0, 2, 0, 7}, {2, 1}});
 	assert(firstLevel.RestorePosition(WorldTravel::SurveyStone));
 	const auto savedTiles = firstLevel.m_Tiles;

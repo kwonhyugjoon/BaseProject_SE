@@ -1,5 +1,6 @@
 #pragma once
 #include "Renderer.h"
+#include <cstdint>
 
 namespace WorldTravel
 {
@@ -10,6 +11,14 @@ namespace WorldTravel
 	constexpr Point NearGate = {23, 23};
 	constexpr Point FarGate = {73, 57};
 	constexpr Point SurveyStone = {49, 41};
+
+	inline float SceneryVariation(int x, int y, uint32_t channel)
+	{
+		uint32_t value = static_cast<uint32_t>(x) * 374761393u +
+		                 static_cast<uint32_t>(y) * 668265263u + channel * 2246822519u;
+		value = (value ^ (value >> 13)) * 1274126177u;
+		return static_cast<float>((value ^ (value >> 16)) & 0xffffu) / 65536.f;
+	}
 
 	enum class Region
 	{

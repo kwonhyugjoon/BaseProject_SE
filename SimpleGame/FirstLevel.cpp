@@ -673,6 +673,12 @@ bool FirstLevel::SafeExit(Point position, float margin) const
 
 bool FirstLevel::OnTravelRoad(Point position) const
 {
+	return TravelRoadDistance(position) < 2.8f;
+}
+
+float FirstLevel::TravelRoadDistance(Point position) const
+{
+	float closest = static_cast<float>((Columns + Rows) * TileSize);
 	for (const auto& exit : WorldTravel::Exits(m_Region))
 	{
 		Point center = WorldTravel::SurveyStone;
@@ -683,10 +689,10 @@ bool FirstLevel::OnTravelRoad(Point position) const
 		                    lengthSquared
 		              : 0;
 		t = std::max(0.f, std::min(1.f, t));
-		if (Distance(position, {exit.position.x + x * t, exit.position.y + y * t}) < 2.8f)
-			return true;
+		closest = std::min(closest,
+		                   Distance(position, {exit.position.x + x * t, exit.position.y + y * t}));
 	}
-	return false;
+	return closest;
 }
 
 int FirstLevel::NearbyExit() const
@@ -2010,6 +2016,19 @@ void FirstLevel::BuildScene()
 	                     : m_Region == Region::Confluence  ? Color{.34f, .42f, .42f, 1}
 	                     : m_Region == Region::Boundary    ? Color{.28f, .27f, .38f, 1}
 	                                                       : Color{.25f, .34f, .18f, 1};
+	const bool paved = m_Region == Region::DwarfCity || m_Region == Region::TidalRuins ||
+	                   m_Region == Region::Confluence || m_Region == Region::Boundary;
+	const bool mine = m_Region == Region::DwarfMine;
+	if (!paved && !mine)
+		for (int y = 0; y <= Rows; ++y)
+			for (int x = 0; x <= Columns; ++x)
+			{
+				const Point p = {x * TileSize, y * TileSize};
+				const float road = (3.9f - TravelRoadDistance(p)) / 2.0f;
+				const float camp = (10.f - Distance(p, Camp)) / 2.2f;
+				m_RoadCoverage[y * (Columns + 1) + x] = std::clamp(std::max(road, camp), 0.f, 1.f);
+			}
+
 	// Aggregate ground tiles in 8x8 groups; props still have independent Actor ownership.
 	for (int cy = 0; cy < Rows; cy += 8)
 		for (int cx = 0; cx < Columns; cx += 8)
@@ -2018,7 +2037,7 @@ void FirstLevel::BuildScene()
 			                                       {cx * TileSize, cy * TileSize});
 			chunk.SetLayer(ActorLayer::Ground);
 			chunk.SetDraw(
-			    [this, cx, cy, terrainColor](Actor& actor, Renderer& r)
+			    [this, cx, cy, terrainColor, paved, mine](Actor& actor, Renderer& r)
 			    {
 				    Point origin = actor.WorldPosition();
 				    Point middle = Project({origin.x + 8, origin.y + 8}, m_Width, m_Height);
@@ -2048,21 +2067,22 @@ void FirstLevel::BuildScene()
 							              {.19f, .42f, .39f, 1},
 							              Material::Pond,
 							              {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}});
+						    else if (paved || mine)
+							    r.Polygon(quad, terrainColor, Material::Stone);
 						    else
 						    {
-							    bool camp = Distance(p, Camp) < 9 || OnTravelRoad(p);
-							    bool stoneRoute =
-							        m_Region == Region::Confluence || m_Region == Region::Boundary;
-							    r.Polygon(quad,
-							              camp && m_Region != Region::TidalRuins && !stoneRoute
-							                  ? Color{.48f, .40f, .27f, 1}
-							                  : terrainColor,
-							              m_Region == Region::DwarfCity ||
-							                      m_Region == Region::TidalRuins || stoneRoute
-							                  ? Material::Stone
-							              : camp                          ? Material::Dirt
-							              : m_Region == Region::DwarfMine ? Material::Stone
-							                                              : Material::Grass);
+							    const size_t corner = (cy + y) * (Columns + 1) + cx + x;
+							    const float a = m_RoadCoverage[corner];
+							    const float b = m_RoadCoverage[corner + 1];
+							    const float c = m_RoadCoverage[corner + Columns + 2];
+							    const float d = m_RoadCoverage[corner + Columns + 1];
+							    if (a + b + c + d > 0.f)
+								    r.Polygon(quad,
+								              terrainColor,
+								              Material::MeadowTrail,
+								              {{a, 0}, {b, 0}, {c, 0}, {d, 0}});
+							    else
+								    r.Polygon(quad, terrainColor, Material::Grass);
 						    }
 					    }
 			    });
@@ -2074,6 +2094,11 @@ void FirstLevel::BuildScene()
 					    y == 0 || x == Columns - 1 || y == Rows - 1)
 						continue;
 					Point p = Center(i);
+					if (m_Tiles[i] == Tile::Tree)
+					{
+						p.x += (WorldTravel::SceneryVariation(x, y, m_Seed) - .5f) * .94f;
+						p.y += (WorldTravel::SceneryVariation(x, y, m_Seed + 1) - .5f) * .94f;
+					}
 					Actor& prop = chunk.AddChild("Prop/" + std::to_string(i),
 					                             {p.x - cx * TileSize, p.y - cy * TileSize});
 					ModelActor(prop,
@@ -2119,7 +2144,7 @@ void FirstLevel::BuildScene()
 			                            {static_cast<float>(cx), static_cast<float>(cy)});
 			border.SetLayer(ActorLayer::Ground);
 			border.SetDraw(
-			    [this, terrainColor](Actor& actor, Renderer& r)
+			    [this, terrainColor, paved, mine](Actor& actor, Renderer& r)
 			    {
 				    Point p = actor.WorldPosition();
 				    r.Polygon({Project(p, m_Width, m_Height),
@@ -2127,15 +2152,21 @@ void FirstLevel::BuildScene()
 				               Project({p.x + 16, p.y + 16}, m_Width, m_Height),
 				               Project({p.x, p.y + 16}, m_Width, m_Height)},
 				              terrainColor,
-				              m_Region == Region::DwarfMine || m_Region == Region::DwarfCity
-				                  ? Material::Stone
-				                  : Material::Grass);
+				              paved || mine ? Material::Stone : Material::Grass);
 			    });
 			for (int y = 3; y < 16; y += 5)
 				for (int x = 3; x < 16; x += 5)
-					ModelActor(border.AddChild("Tree/" + std::to_string(y * 16 + x),
-					                           {static_cast<float>(x), static_cast<float>(y)}),
-					           LevelModel::Tree);
+				{
+					using WorldTravel::SceneryVariation;
+					if (SceneryVariation(cx + x, cy + y, m_Seed) < .12f)
+						continue;
+					const Point p = {
+					    x + (SceneryVariation(cx + x, cy + y, m_Seed + 1) - .5f) * 4.1f,
+					    y + (SceneryVariation(cx + x, cy + y, m_Seed + 2) - .5f) * 4.1f};
+					const bool rocky = mine || m_Region == Region::Boundary;
+					ModelActor(border.AddChild("Scenery/" + std::to_string(y * 16 + x), p),
+					           rocky ? LevelModel::Rock : LevelModel::Tree);
+				}
 		}
 	for (size_t i = 0; i < m_Enemies.size(); ++i)
 	{
