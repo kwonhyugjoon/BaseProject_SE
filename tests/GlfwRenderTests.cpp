@@ -233,11 +233,33 @@ int main(int argc, char** argv)
 		glReadPixels(framebufferWidth / 2, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, edge.data());
 		assert(edge[0] == 0 && edge[1] == 0 && edge[2] == 0);
 		assert(glGetError() == GL_NO_ERROR);
+
+		Reset(false);
+		const PatrolFight& patrol = patrolFights[0];
+		assert(patrol.wolf);
+		Person& guard = people[patrol.guard];
+		guard.actor.SetWorldPosition(guard.path.back());
+		guard.phase = PersonPhase::AtDestination;
+		camera = guard.p;
+		bool renderedHit = false;
+		for (int step = 0; step < 100 && !renderedHit; ++step)
+		{
+			elapsed += 1.f / 60;
+			UpdateVillageLife(1.f / 60);
+			if (patrol.wolfFlash > 0.f && patrol.wolf->IsVisible())
+			{
+				drawVillage();
+				glFinish();
+				assert(glGetError() == GL_NO_ERROR);
+				renderedHit = true;
+			}
+		}
+		assert(renderedHit);
 		renderer = nullptr;
 	}
 	assert(!glIsTexture(releasedFont) && !glIsBuffer(releasedBuffer));
 	glfwDestroyWindow(gameWindow);
 	gameWindow = nullptr;
 	glfwTerminate();
-	puts("PASS: hidden GLFW/OpenGL context, Korean text, six rendered regions and 16:9 framing.");
+	puts("PASS: hidden GLFW/OpenGL context, six regions, 16:9 framing, and village patrol combat.");
 }

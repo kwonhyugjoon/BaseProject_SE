@@ -94,6 +94,60 @@ int main()
 	assert(Distance(worker.p, beforePause) == 0);
 	Reset(false);
 
+	regionSeeds[static_cast<size_t>(WorldTravel::Region::Passage)] = 42;
+	EnterRegion(WorldTravel::Region::Passage);
+	const auto progressBefore = firstLevel.CaptureProgress();
+	bool chatted = false, delivered = false, helped = false;
+	bool bothTookDamage = false, patrolRecovered = false;
+	for (const auto& fight : patrolFights)
+		assert(fight.wolf && !fight.wolf->IsVisible());
+	for (int step = 0; step < 3200; ++step)
+	{
+		lastFrame = FrameClock::now() - std::chrono::milliseconds(66);
+		UpdateFrame();
+		for (const auto& person : people)
+		{
+			chatted = chatted || person.action == PersonAction::Chat;
+			delivered = delivered || (person.action == PersonAction::Delivery &&
+			                          person.routine == PersonRoutine::Work && person.supplies > 0);
+			helped = helped || (person.action == PersonAction::Help && person.timer <= 1.5f);
+		}
+		for (const auto& fight : patrolFights)
+		{
+			if (fight.wolf->IsVisible())
+			{
+				assert(CanWalk(fight.wolf->WorldPosition()));
+				bothTookDamage = bothTookDamage || (fight.guardHp < PatrolGuardHealth &&
+				                                    fight.wolfHp < PatrolWolfHealth);
+			}
+			patrolRecovered =
+			    patrolRecovered || (people[fight.guard].action == PersonAction::Recover &&
+			                        fight.wolfHp <= 0.f && !fight.wolf->IsVisible());
+		}
+		if (chatted && delivered && helped && bothTookDamage && patrolRecovered)
+			break;
+	}
+	printf("Absent player: chat=%d delivery=%d help=%d mutual_damage=%d recovery=%d\n",
+	       chatted,
+	       delivered,
+	       helped,
+	       bothTookDamage,
+	       patrolRecovered);
+	fflush(stdout);
+	assert(chatted && delivered && helped && bothTookDamage && patrolRecovered);
+	const auto progressAfter = firstLevel.CaptureProgress();
+	assert(progressAfter.experience == progressBefore.experience &&
+	       progressAfter.coins == progressBefore.coins &&
+	       progressAfter.kills == progressBefore.kills);
+	const auto villageState = CaptureMonitorState();
+	assert(std::any_of(villageState.npcs.begin(),
+	                   villageState.npcs.end(),
+	                   [](const MonitorNpc& npc)
+	                   {
+		                   return !npc.lastActivity.empty();
+	                   }));
+	Reset(false);
+
 	// All twenty new dialogue indices must stay inside their own dialogue table.
 	for (int i = 18; i < PersonCount; ++i)
 	{
@@ -104,7 +158,8 @@ int main()
 	}
 	Reset();
 	for (const auto& person : people)
-		assert(Distance(person.p, person.home) == 0 && !person.moving);
+		assert(Distance(person.p, person.home) == 0 && !person.moving &&
+		       person.action == PersonAction::None && person.lastActivity.empty());
 	puts(
 	    "38 NPCs, 35 routes, distant and cross-region routines, work and return, dialogue and reset passed.");
 }

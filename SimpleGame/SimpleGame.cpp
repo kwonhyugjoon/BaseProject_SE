@@ -161,6 +161,16 @@ namespace
 		Returning
 	};
 
+	enum class PersonAction
+	{
+		None,
+		Chat,
+		Delivery,
+		Help,
+		Defend,
+		Recover
+	};
+
 	struct Person
 	{
 		Actor& actor;
@@ -174,8 +184,12 @@ namespace
 		size_t waypoint = 0;
 		float timer = 0;
 		PersonPhase phase = PersonPhase::Rest;
+		PersonAction action = PersonAction::None;
+		float actionTime = 0, socialCooldown = 0;
+		int supplies = 0;
+		std::wstring lastActivity;
 		int facing = 1;
-		bool moving = false, blocked = false;
+		bool moving = false, blocked = false, meetingLead = false;
 
 		Person(Point position,
 		       const wchar_t* label,
@@ -194,14 +208,14 @@ namespace
 	    {{45, 43}, L"어부 미라", {.28f, .48f, .57f, 1}},
 	    {{16, 51}, L"약초사 세나", {.53f, .54f, .30f, 1}, PersonRoutine::Work, {20, 49}},
 	    {{25, 49}, L"대장장이 오렌", {.43f, .30f, .24f, 1}, PersonRoutine::Work, {38, 51}},
-	    {{25, 57}, L"행상인 린", {.65f, .38f, .25f, 1}, PersonRoutine::Delivery, {49, 59}},
+	    {{25, 57}, L"행상인 린", {.65f, .38f, .25f, 1}, PersonRoutine::Delivery, {20, 49}},
 	    {{9, 51}, L"빵집 주인 노아", {.70f, .58f, .41f, 1}, PersonRoutine::Work, {20, 49}},
 	    {{30, 50}, L"아이 유리", {.65f, .44f, .51f, 1}, PersonRoutine::Walk, {43, 58}},
 	    {{32, 41}, L"여행자 테오", {.41f, .39f, .60f, 1}, PersonRoutine::Walk, {45, 43}},
 	    {{19, 55}, L"직조공 아린", {.62f, .39f, .45f, 1}, PersonRoutine::Work, {25, 52}},
 	    {{8, 43}, L"목수 베른", {.45f, .49f, .32f, 1}, PersonRoutine::Work, {18, 45}},
 	    {{34, 49}, L"도공 루카", {.71f, .42f, .29f, 1}, PersonRoutine::Work, {26, 50}},
-	    {{24, 40}, L"경비병 에다", {.37f, .43f, .50f, 1}, PersonRoutine::Patrol, {49, 59}},
+	    {{24, 40}, L"경비병 에다", {.37f, .43f, .50f, 1}, PersonRoutine::Patrol, {53, 62}},
 	    {{40, 55}, L"양봉가 리오", {.70f, .60f, .27f, 1}, PersonRoutine::Work, {55, 66}},
 	    {{63, 69}, L"농부 하나", {.46f, .55f, .30f, 1}, PersonRoutine::Work, {68, 82}},
 	    {{76, 83}, L"순례자 이온", {.52f, .43f, .58f, 1}, PersonRoutine::Walk, {62, 64}},
@@ -232,6 +246,21 @@ namespace
 	    {{181, 66}, L"행상인 소라", {0.50f, 0.35f, 0.46f, 1}, PersonRoutine::Delivery, {144, 120}},
 	    {{237, 84}, L"숲지기 렌", {0.60f, 0.44f, 0.53f, 1}, PersonRoutine::Patrol, {141, 74}}};
 	const int PersonCount = (int)(sizeof(people) / sizeof(people[0]));
+
+	struct PatrolFight
+	{
+		int guard;
+		Actor* wolf = nullptr;
+		Point approach = {};
+		float delay = 0;
+		float guardHp = 0, wolfHp = 0;
+		float guardAttack = 0, wolfAttack = 0;
+		float guardFlash = 0, wolfFlash = 0;
+	};
+
+	PatrolFight patrolFights[] = {{12}, {19}};
+	constexpr float PatrolGuardHealth = 24.f, PatrolWolfHealth = 21.f;
+	float socialCheckDelay = 0;
 
 	struct House
 	{
@@ -542,6 +571,21 @@ namespace
 			return "waiting";
 		if (person.routine == PersonRoutine::Contact)
 			return "standing";
+		switch (person.action)
+		{
+		case PersonAction::Chat:
+			return "socializing";
+		case PersonAction::Delivery:
+			return "delivering";
+		case PersonAction::Help:
+			return "helping";
+		case PersonAction::Defend:
+			return "defending";
+		case PersonAction::Recover:
+			return "recovering";
+		default:
+			break;
+		}
 		if (person.blocked)
 			return "blocked";
 		if (person.moving)
@@ -578,6 +622,7 @@ namespace
 			npc.villageId = "reedmere";
 			npc.routine = routines[static_cast<size_t>(person.routine)];
 			npc.state = PersonMonitorState(i);
+			npc.lastActivity = MonitorUtf8(person.lastActivity.c_str());
 			Point position = person.actor.WorldPosition();
 			npc.x = position.x;
 			npc.y = position.y;
@@ -607,6 +652,8 @@ namespace
 
 		for (int i = 0; i < PersonCount; ++i)
 		{
+			if (people[i].action == PersonAction::Defend)
+				continue;
 			float d = Distance(player, people[i].p);
 
 			if (d < best)
@@ -929,6 +976,8 @@ namespace
 		std::vector<int> frontier;
 		frontier.reserve(CellCount);
 		for (auto& person : people)
+			person.path.clear();
+		for (auto& person : people)
 		{
 			if (person.routine == PersonRoutine::Contact)
 				continue;
@@ -968,7 +1017,14 @@ namespace
 				    Distance(p, WorldTravel::VillageGate) > 1.6f &&
 				    Distance(p, people[0].home) > 1.6f && Distance(p, people[1].home) > 1.6f &&
 				    Distance(p, people[2].home) > 1.6f && Distance(p, rune) > 1.6f &&
-				    Distance(p, fragment) > 1.6f && Distance(p, shrine) > 1.6f)
+				    Distance(p, fragment) > 1.6f && Distance(p, shrine) > 1.6f &&
+				    std::none_of(std::begin(people),
+				                 std::end(people),
+				                 [p](const Person& resident)
+				                 {
+					                 return !resident.path.empty() &&
+					                        Distance(p, resident.path.back()) < 1.2f;
+				                 }))
 				{
 					best = cell;
 					bestDistance = distance;
@@ -983,7 +1039,6 @@ namespace
 			if (best < 0)
 				continue;
 
-			person.path.clear();
 			for (int cell = best; cell != start; cell = parent[cell])
 				person.path.push_back(center(cell));
 			if (closestHome > .01f)
@@ -993,11 +1048,18 @@ namespace
 		}
 	}
 
+	int PersonFacing(Point from, Point target)
+	{
+		const float x = target.x - from.x, y = target.y - from.y;
+		return std::abs(x - y) > std::abs(x + y) ? (x > y ? 0 : 2) : (x + y > 0 ? 1 : 3);
+	}
+
 	void UpdatePerson(int index, float dt)
 	{
 		Person& person = people[index];
 		person.moving = person.blocked = false;
-		if (person.path.size() < 2 || paused || questJournal.IsOpen() ||
+		if (person.path.size() < 2 || person.action != PersonAction::None || paused ||
+		    questJournal.IsOpen() ||
 		    (!inFirstLevel &&
 		     (choosing || showMap || (!dialogue.empty() && speaker == person.name))))
 			return;
@@ -1009,11 +1071,15 @@ namespace
 				return;
 			if (person.phase == PersonPhase::Rest)
 			{
+				if (person.routine == PersonRoutine::Delivery)
+					person.supplies = 1;
 				person.phase = PersonPhase::Outbound;
 				person.waypoint = 1;
 			}
 			else
 			{
+				if (person.routine == PersonRoutine::Work && person.supplies > 0)
+					--person.supplies;
 				person.phase = PersonPhase::Returning;
 				person.waypoint = person.path.size() - 2;
 			}
@@ -1029,7 +1095,7 @@ namespace
 			if (person.waypoint == end)
 			{
 				person.phase = outbound ? PersonPhase::AtDestination : PersonPhase::Rest;
-				person.timer = outbound && person.routine == PersonRoutine::Work ? 5.f : 2.f;
+				person.timer = outbound && person.routine != PersonRoutine::Walk ? 5.f : 2.f;
 				return;
 			}
 			person.waypoint = outbound ? person.waypoint + 1 : person.waypoint - 1;
@@ -1064,12 +1130,180 @@ namespace
 				continue;
 			person.p = next;
 			person.moving = true;
-			person.facing = std::abs(delta.x - delta.y) > std::abs(delta.x + delta.y)
-			                    ? (delta.x > delta.y ? 0 : 2)
-			                    : (delta.x + delta.y > 0 ? 1 : 3);
+			person.facing = PersonFacing({}, delta);
 			return;
 		}
 		person.blocked = true;
+	}
+
+	void StartResidentMeeting(Person& first, Person& second, PersonAction action)
+	{
+		first.action = second.action = action;
+		first.actionTime = second.actionTime = action == PersonAction::Chat ? 2.2f : 2.8f;
+		first.socialCooldown = second.socialCooldown = 15.f;
+		first.moving = second.moving = false;
+		first.meetingLead = true;
+		second.meetingLead = false;
+		first.facing = PersonFacing(first.p, second.p);
+		second.facing = PersonFacing(second.p, first.p);
+		if (action == PersonAction::Delivery)
+		{
+			Person& courier = first.routine == PersonRoutine::Delivery ? first : second;
+			Person& worker = first.routine == PersonRoutine::Work ? first : second;
+			--courier.supplies;
+			++worker.supplies;
+			courier.lastActivity = std::wstring(worker.name) + L"에게 물품 전달";
+			worker.lastActivity = std::wstring(courier.name) + L"에게서 물품 받음";
+		}
+		else if (action == PersonAction::Help)
+		{
+			first.timer = std::min(first.timer, 1.5f);
+			second.timer = std::min(second.timer, 1.5f);
+			first.lastActivity = std::wstring(second.name) + L"와 함께 작업";
+			second.lastActivity = std::wstring(first.name) + L"와 함께 작업";
+		}
+		else
+		{
+			first.lastActivity = std::wstring(second.name) + L"와 인사";
+			second.lastActivity = std::wstring(first.name) + L"와 인사";
+		}
+	}
+
+	bool AvailableResident(const Person& person)
+	{
+		return person.routine != PersonRoutine::Contact && person.actor.IsEnabled() &&
+		       person.action == PersonAction::None && person.socialCooldown <= 0.f &&
+		       (person.phase == PersonPhase::Rest || person.phase == PersonPhase::AtDestination) &&
+		       (inFirstLevel || dialogue.empty() || speaker != person.name);
+	}
+
+	void FindResidentMeeting()
+	{
+		int priority = 0, first = 0, second = 0;
+		for (int i = 0; i < PersonCount; ++i)
+		{
+			const Person& a = people[i];
+			if (!AvailableResident(a))
+				continue;
+			for (int j = i + 1; j < PersonCount; ++j)
+			{
+				const Person& b = people[j];
+				if (!AvailableResident(b))
+					continue;
+				const bool atWork =
+				    a.phase == PersonPhase::AtDestination && b.phase == PersonPhase::AtDestination;
+				const bool delivery =
+				    atWork && ((a.routine == PersonRoutine::Delivery && a.supplies > 0 &&
+				                b.routine == PersonRoutine::Work && b.supplies < 3) ||
+				               (b.routine == PersonRoutine::Delivery && b.supplies > 0 &&
+				                a.routine == PersonRoutine::Work && a.supplies < 3));
+				const bool helping =
+				    atWork && a.routine == PersonRoutine::Work && b.routine == PersonRoutine::Work;
+				const int rank = delivery ? 3 : helping ? 2 : 1;
+				if (rank > priority && Distance(a.p, b.p) <= 2.6f && PersonPathClear(a.p, b.p))
+				{
+					priority = rank;
+					first = i;
+					second = j;
+				}
+			}
+		}
+		if (priority > 0)
+		{
+			const PersonAction actions[] = {
+			    PersonAction::None, PersonAction::Chat, PersonAction::Help, PersonAction::Delivery};
+			StartResidentMeeting(people[first], people[second], actions[priority]);
+		}
+	}
+
+	void FinishPatrolFight(PatrolFight& fight)
+	{
+		Person& guard = people[fight.guard];
+		guard.action = PersonAction::Recover;
+		guard.actionTime = 2.5f;
+		guard.meetingLead = false;
+		guard.socialCooldown = 7.f;
+		guard.timer = 0.f;
+		guard.lastActivity =
+		    fight.wolfHp <= 0.f ? L"늑대를 몰아내고 경계 정비" : L"교전을 멈추고 초소로 복귀";
+		fight.wolf->SetVisible(false);
+		fight.delay = 32.f;
+	}
+
+	void UpdatePatrolFight(PatrolFight& fight, float dt)
+	{
+		if (!fight.wolf)
+			return;
+		Person& guard = people[fight.guard];
+		if (guard.action != PersonAction::Defend)
+		{
+			fight.delay = std::max(0.f, fight.delay - dt);
+			if (fight.delay > 0.f || guard.action != PersonAction::None ||
+			    guard.phase != PersonPhase::AtDestination || !guard.actor.IsEnabled() ||
+			    (!inFirstLevel && !dialogue.empty() && speaker == guard.name))
+				return;
+			guard.action = PersonAction::Defend;
+			guard.meetingLead = false;
+			guard.lastActivity = L"순찰 길목에 나타난 늑대와 교전";
+			fight.guardHp = PatrolGuardHealth;
+			fight.wolfHp = PatrolWolfHealth;
+			fight.guardAttack = .45f;
+			fight.wolfAttack = .65f;
+			fight.guardFlash = fight.wolfFlash = 0.f;
+			fight.wolf->SetWorldPosition(fight.approach);
+			fight.wolf->SetVisible(true);
+		}
+
+		const Point wolf = fight.wolf->WorldPosition();
+		const float distance = Distance(wolf, guard.p);
+		guard.facing = PersonFacing(guard.p, wolf);
+		fight.guardFlash = std::max(0.f, fight.guardFlash - dt);
+		fight.wolfFlash = std::max(0.f, fight.wolfFlash - dt);
+		if (distance > 1.25f)
+		{
+			const float step = std::min(2.8f * dt, distance - 1.25f) / distance;
+			const Point next = {wolf.x + (guard.p.x - wolf.x) * step,
+			                    wolf.y + (guard.p.y - wolf.y) * step};
+			if (!CanWalk(next))
+			{
+				FinishPatrolFight(fight);
+				return;
+			}
+			fight.wolf->SetWorldPosition(next);
+		}
+		if (distance <= 1.8f && (fight.guardAttack -= dt) <= 0.f)
+		{
+			fight.wolfHp = std::max(0.f, fight.wolfHp - 7.f);
+			fight.wolfFlash = .20f;
+			fight.guardAttack = .84f;
+		}
+		if (distance <= 1.38f && fight.wolfHp > 0.f && (fight.wolfAttack -= dt) <= 0.f)
+		{
+			fight.guardHp = std::max(0.f, fight.guardHp - 5.f);
+			fight.guardFlash = .18f;
+			fight.wolfAttack = .70f;
+		}
+		if (fight.guardHp <= 0.f || fight.wolfHp <= 0.f)
+			FinishPatrolFight(fight);
+	}
+
+	void UpdateVillageLife(float dt)
+	{
+		if (paused || questJournal.IsOpen() || (!inFirstLevel && (choosing || showMap)))
+			return;
+		for (auto& person : people)
+		{
+			person.socialCooldown = std::max(0.f, person.socialCooldown - dt);
+			if (person.actionTime > 0.f && (person.actionTime -= dt) <= 0.f)
+				person.action = PersonAction::None;
+		}
+		for (auto& fight : patrolFights)
+			UpdatePatrolFight(fight, dt);
+		if ((socialCheckDelay -= dt) <= 0.f)
+		{
+			socialCheckDelay = .45f;
+			FindResidentMeeting();
+		}
 	}
 
 	void UpdateAnimal(Animal& a, float dt)
@@ -1571,6 +1805,84 @@ namespace
 			    {p.x + sway * (t.kind == 0 ? (i + 1) * .2f : 1), p.y}, (*t.models)[i + 1], tint);
 	}
 
+	void DrawPatrolHealth(Renderer& r, Point p, float ratio, Color fill)
+	{
+		r.Rect(p.x - 19, p.y - 5, 38, 5, {.08f, .06f, .06f, .94f});
+		r.Rect(p.x - 18, p.y - 4, 36 * ratio, 3, fill);
+	}
+
+	void DrawPatrolWolf(const PatrolFight& fight, Renderer& r)
+	{
+		const Point position = fight.wolf->WorldPosition();
+		if (!Visible(position))
+			return;
+		const Point p = Project(position);
+		const Point guard = Project(people[fight.guard].p);
+		const float sign = guard.x < p.x ? -1.f : 1.f;
+		const Color fur =
+		    fight.wolfFlash > 0.f ? Color{.66f, .33f, .30f, 1} : Color{.29f, .31f, .34f, 1};
+		r.SoftEllipse(p.x, p.y + 2, 30, 11, {.04f, .04f, .05f, .43f});
+		const float gait = std::sin(elapsed * 15.f) * 3.5f;
+		for (float x : {-14.f, -6.f, 8.f, 16.f})
+			r.Rect(p.x + x + (x < 0.f ? gait : -gait), p.y - 11, 4, 11, Shade(fur, .68f));
+		r.Polygon(
+		    {{p.x - sign * 14, p.y - 21}, {p.x - sign * 33, p.y - 13}, {p.x - sign * 18, p.y - 7}},
+		    fur);
+		r.Ellipse(p.x, p.y - 15, 22, 9, fur);
+		const Point head = {p.x + sign * 17, p.y - 21};
+		r.Polygon({{head.x - sign * 6, head.y},
+		           {head.x - sign * 5, head.y - 13},
+		           {head.x + sign * 3, head.y - 6},
+		           {head.x + sign * 12, head.y + 3},
+		           {head.x + sign * 3, head.y + 7},
+		           {head.x - sign * 7, head.y + 4}},
+		          Shade(fur, 1.22f));
+		r.Rect(head.x + sign * 4, head.y - 1, 2, 2, Gold);
+		DrawPatrolHealth(
+		    r, {p.x, p.y - 39}, fight.wolfHp / PatrolWolfHealth, {.89f, .34f, .26f, 1});
+		if (fight.wolfFlash > 0.f)
+			r.SoftEllipse(p.x, p.y - 16, 16, 8, {1.45f, .78f, .38f, fight.wolfFlash * 2.f});
+	}
+
+	void BuildVillageLife()
+	{
+		Actor& activity = tutorialScene.World().AddChild("VillageActivity");
+		activity.SetUpdate(
+		    [](Actor&, float dt)
+		    {
+			    UpdateVillageLife(dt);
+		    });
+		for (size_t i = 0; i < std::size(patrolFights); ++i)
+		{
+			PatrolFight& fight = patrolFights[i];
+			const Person& guard = people[fight.guard];
+			if (guard.path.empty())
+				continue;
+			const Point checkpoint = guard.path.back();
+			for (Point offset : {Point{3.2f, 0},
+			                     Point{0, 3.2f},
+			                     Point{-3.2f, 0},
+			                     Point{0, -3.2f},
+			                     Point{2.4f, 2.4f},
+			                     Point{-2.4f, -2.4f}})
+			{
+				const Point approach = {checkpoint.x + offset.x, checkpoint.y + offset.y};
+				if (!PersonPathClear(approach, checkpoint) ||
+				    Distance(approach, WorldTravel::VillageGate) < 2.5f)
+					continue;
+				fight.approach = approach;
+				fight.wolf = &activity.AddChild("PatrolWolf/" + std::to_string(i), approach);
+				fight.wolf->SetVisible(false);
+				fight.wolf->SetDraw(
+				    [i](Actor&, Renderer& r)
+				    {
+					    DrawPatrolWolf(patrolFights[i], r);
+				    });
+				break;
+			}
+		}
+	}
+
 	void DrawPerson(Point location, Color coat, bool hero, int index)
 	{
 		Point p = Project(location);
@@ -1581,11 +1893,40 @@ namespace
 		float breath = moving ? 0 : std::sin(elapsed * 1.8f + index) * .65f;
 		float cadence = hero && keys[GameInput::Sprint] ? 20.f : 10.f;
 		int frame = moving ? (int)(elapsed * cadence) % 8 : 8;
+		const PatrolFight* combat = nullptr;
+		if (!hero && people[index].action == PersonAction::Defend)
+			for (const auto& fight : patrolFights)
+				if (fight.guard == index)
+				{
+					combat = &fight;
+					if (fight.guardFlash > 0.f)
+						coat = {.79f, .29f, .26f, 1};
+					break;
+				}
 		renderer->Character(
 		    p.x, p.y + breath, hero ? playerFacing : people[index].facing, frame, coat);
-		if (!hero && people[index].routine == PersonRoutine::Work &&
-		    people[index].phase == PersonPhase::AtDestination &&
-		    (dialogue.empty() || speaker != people[index].name))
+		if (combat)
+		{
+			DrawPatrolHealth(*renderer, {p.x, p.y - 58}, combat->guardHp / PatrolGuardHealth, Teal);
+			if (combat->wolfFlash > 0.f)
+			{
+				const Point wolf = Project(combat->wolf->WorldPosition());
+				renderer->Polygon({{p.x, p.y - 26}, {wolf.x, wolf.y - 23}, {wolf.x, wolf.y - 17}},
+				                  Shade(Gold, 1.34f));
+			}
+		}
+		else if (!hero && people[index].meetingLead && people[index].action != PersonAction::None)
+		{
+			const wchar_t* line =
+			    people[index].action == PersonAction::Delivery ? L"물품 가져왔어요."
+			    : people[index].action == PersonAction::Help   ? L"같이 마무리해요."
+			                                                   : L"길이 조용하네요.";
+			renderer->Rect(p.x - 74, p.y - 76, 148, 26, Panel);
+			renderer->Text(p.x - 67, p.y - 73, line, Cream);
+		}
+		else if (!hero && people[index].routine == PersonRoutine::Work &&
+		         people[index].phase == PersonPhase::AtDestination &&
+		         (dialogue.empty() || speaker != people[index].name))
 		{
 			float lift = std::sin(elapsed * (2 + index % 3)) * 3;
 			renderer->Rect(p.x + 10, p.y - 28 + lift, 9, 5, {.65f, .48f, .25f, 1});
@@ -2034,6 +2375,7 @@ namespace
 			    }
 		    });
 		BuildPersonPaths();
+		BuildVillageLife();
 		tutorialScene.UI().AddChild("HUD").SetDraw(
 		    [](Actor&, Renderer&)
 		    {
@@ -2317,6 +2659,7 @@ namespace
 		walking = false;
 		dialogue.clear();
 		afterDialogue = {};
+		socialCheckDelay = 0.f;
 		for (int i = 0; i < PersonCount; ++i)
 		{
 			people[i].actor.SetWorldPosition(people[i].home);
@@ -2326,6 +2669,17 @@ namespace
 			people[i].facing = 1;
 			people[i].blocked = false;
 			people[i].moving = false;
+			people[i].meetingLead = false;
+			people[i].action = PersonAction::None;
+			people[i].actionTime = people[i].socialCooldown = 0.f;
+			people[i].supplies = 0;
+			people[i].lastActivity.clear();
+		}
+		for (auto& fight : patrolFights)
+		{
+			fight.delay = 0.f;
+			if (fight.wolf)
+				fight.wolf->SetVisible(false);
 		}
 		animals.clear();
 		animalActors.ClearChildren();
@@ -2565,9 +2919,13 @@ namespace
 		if (inFirstLevel)
 		{
 			if (!firstLevel.IsSimulationPaused())
+			{
+				const float townStep = std::min(realDelta, .10f);
 				for (int i = 0; i < PersonCount; ++i)
 					if (people[i].actor.IsEnabled())
-						UpdatePerson(i, std::min(realDelta, .10f));
+						UpdatePerson(i, townStep);
+				UpdateVillageLife(townStep);
+			}
 			if (firstLevel.Update(realDelta, keys))
 				ClearGameplayInput();
 			return;

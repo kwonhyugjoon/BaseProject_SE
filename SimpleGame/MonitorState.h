@@ -6,7 +6,7 @@
 
 struct MonitorNpc
 {
-	std::string id, name, villageId, routine, state;
+	std::string id, name, villageId, routine, state, lastActivity;
 	float x = 0, y = 0;
 	int facing = 0;
 	bool visible = false, enabled = false;

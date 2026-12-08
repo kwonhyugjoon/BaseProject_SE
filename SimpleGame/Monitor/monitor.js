@@ -4,7 +4,9 @@ const states = {
     standing: "고정 배치", idle: "휴식", walking: "이동", returning: "복귀", working: "작업 중",
     talking: "대화", watching_player: "플레이어 바라보기", blocked: "길 막힘",
     distant: "원거리 대기", waiting: "화면 전환 대기", paused: "일시정지",
-    inactive_area: "다른 지역 · 갱신 중단", disabled: "Actor 비활성"
+    inactive_area: "다른 지역 · 갱신 중단", disabled: "Actor 비활성",
+    socializing: "주민끼리 대화", delivering: "물품 전달", helping: "공동 작업",
+    defending: "교전", recovering: "전투 후 정비"
 };
 const mutedStates = new Set(["standing", "idle", "distant", "waiting", "paused", "inactive_area", "disabled"]);
 const byId = (id) => document.getElementById(id);
@@ -70,7 +72,7 @@ function renderNpcs() {
     const query = byId("search").value.trim().toLocaleLowerCase();
     const state = byId("state-filter").value;
     const npcs = latest.npcs.filter((npc) => (!state || npc.state === state)
-        && `${npc.name} ${npc.id} ${npc.routine}`.toLocaleLowerCase().includes(query));
+        && `${npc.name} ${npc.id} ${npc.routine} ${npc.lastActivity ?? ""}`.toLocaleLowerCase().includes(query));
     const fragment = document.createDocumentFragment();
     for (const npc of npcs) {
         const row = element("tr", "");
@@ -79,6 +81,7 @@ function renderNpcs() {
         const status = element("td", "");
         const tone = npc.state === "blocked" ? "blocked" : mutedStates.has(npc.state) ? "muted" : "";
         status.append(element("span", states[npc.state] ?? npc.state, `state ${tone}`));
+        if (npc.lastActivity) status.append(element("small", npc.lastActivity));
         row.append(name, element("td", npc.routine), status,
             element("td", `${npc.position.x.toFixed(2)}, ${npc.position.y.toFixed(2)}`),
             element("td", ["동", "남", "서", "북"][npc.facing] ?? "—"),

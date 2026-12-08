@@ -131,6 +131,8 @@ std::string SerializeMonitorSnapshot(const MonitorSnapshot& snapshot)
 		String(out, npc.routine);
 		out << ",\"state\":";
 		String(out, npc.state);
+		out << ",\"lastActivity\":";
+		String(out, npc.lastActivity);
 		out << ",\"position\":{\"x\":" << npc.x << ",\"y\":" << npc.y
 		    << "},\"facing\":" << npc.facing << ",\"visible\":" << npc.visible
 		    << ",\"enabled\":" << npc.enabled << '}';
