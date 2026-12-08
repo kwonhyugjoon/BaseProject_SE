@@ -144,6 +144,23 @@ namespace
 	std::function<void()> afterDialogue;
 	std::wstring pauseNotice;
 
+	enum class PersonRoutine
+	{
+		Contact,
+		Work,
+		Patrol,
+		Delivery,
+		Walk
+	};
+
+	enum class PersonPhase
+	{
+		Rest,
+		Outbound,
+		AtDestination,
+		Returning
+	};
+
 	struct Person
 	{
 		Actor& actor;
@@ -151,55 +168,69 @@ namespace
 		const wchar_t* name;
 		Color coat;
 		Point home;
-		float timer = 0, blocked = 0;
-		int phase = 0, facing = 1;
-		bool moving = false;
+		PersonRoutine routine;
+		Point destination;
+		std::vector<Point> path;
+		size_t waypoint = 0;
+		float timer = 0;
+		PersonPhase phase = PersonPhase::Rest;
+		int facing = 1;
+		bool moving = false, blocked = false;
 
-		Person(Point position, const wchar_t* label, Color color)
+		Person(Point position,
+		       const wchar_t* label,
+		       Color color,
+		       PersonRoutine role = PersonRoutine::Contact,
+		       Point goal = {})
 		    : actor(PlacedActor(peopleActors, position)), p(actor.Position()), name(label),
-		      coat(color), home(position)
+		      coat(color), home(position), routine(role), destination(goal)
 		{
 		}
 	};
 
-	Person people[] = {{{20, 45}, L"촌장 엘린", {.56f, .37f, .24f, 1}},
-	                   {{12, 29}, L"숲지기 로안", {.28f, .45f, .27f, 1}},
-	                   {{45, 43}, L"어부 미라", {.28f, .48f, .57f, 1}},
-	                   {{16, 51}, L"약초사 세나", {.53f, .54f, .30f, 1}},
-	                   {{25, 49}, L"대장장이 오렌", {.43f, .30f, .24f, 1}},
-	                   {{25, 57}, L"행상인 린", {.65f, .38f, .25f, 1}},
-	                   {{9, 51}, L"빵집 주인 노아", {.70f, .58f, .41f, 1}},
-	                   {{30, 50}, L"아이 유리", {.65f, .44f, .51f, 1}},
-	                   {{32, 41}, L"여행자 테오", {.41f, .39f, .60f, 1}},
-	                   {{19, 55}, L"직조공 아린", {.62f, .39f, .45f, 1}},
-	                   {{8, 43}, L"목수 베른", {.45f, .49f, .32f, 1}},
-	                   {{34, 49}, L"도공 루카", {.71f, .42f, .29f, 1}},
-	                   {{24, 40}, L"경비병 에다", {.37f, .43f, .50f, 1}},
-	                   {{40, 55}, L"양봉가 리오", {.70f, .60f, .27f, 1}},
-	                   {{63, 69}, L"농부 하나", {.46f, .55f, .30f, 1}},
-	                   {{76, 83}, L"순례자 이온", {.52f, .43f, .58f, 1}},
-	                   {{98, 92}, L"숯장이 오스", {.39f, .34f, .29f, 1}},
-	                   {{123, 37}, L"길잡이 레아", {.29f, .54f, .47f, 1}},
-	                   {{17, 60}, L"수습 목수 다온", {0.30f, 0.35f, 0.25f, 1}},
-	                   {{27, 37}, L"경비병 루엔", {0.40f, 0.44f, 0.32f, 1}},
-	                   {{35, 63}, L"재봉사 모아", {0.50f, 0.53f, 0.39f, 1}},
-	                   {{46, 56}, L"우편부 세온", {0.60f, 0.35f, 0.46f, 1}},
-	                   {{61, 66}, L"채집가 나린", {0.30f, 0.44f, 0.53f, 1}},
-	                   {{74, 84}, L"순례자 세아", {0.40f, 0.53f, 0.25f, 1}},
-	                   {{108, 91}, L"상인 도윤", {0.50f, 0.35f, 0.32f, 1}},
-	                   {{126, 39}, L"정찰병 라온", {0.60f, 0.44f, 0.39f, 1}},
-	                   {{159, 120}, L"여관 주인 벨라", {0.30f, 0.53f, 0.46f, 1}},
-	                   {{167, 122}, L"요리사 토마", {0.40f, 0.35f, 0.53f, 1}},
-	                   {{181, 140}, L"경비대장 카일", {0.50f, 0.44f, 0.25f, 1}},
-	                   {{194, 145}, L"수도사 루멘", {0.60f, 0.53f, 0.32f, 1}},
-	                   {{215, 158}, L"약초상 이레", {0.30f, 0.35f, 0.39f, 1}},
-	                   {{229, 172}, L"양치기 노엘", {0.40f, 0.44f, 0.46f, 1}},
-	                   {{244, 192}, L"농부 마리", {0.50f, 0.53f, 0.53f, 1}},
-	                   {{257, 205}, L"석공 브란", {0.60f, 0.35f, 0.25f, 1}},
-	                   {{274, 222}, L"지도 제작자 루나", {0.30f, 0.44f, 0.32f, 1}},
-	                   {{281, 229}, L"순례자 아벨", {0.40f, 0.53f, 0.39f, 1}},
-	                   {{181, 66}, L"행상인 소라", {0.50f, 0.35f, 0.46f, 1}},
-	                   {{237, 84}, L"숲지기 렌", {0.60f, 0.44f, 0.53f, 1}}};
+	Person people[] = {
+	    {{20, 45}, L"촌장 엘린", {.56f, .37f, .24f, 1}},
+	    {{12, 29}, L"숲지기 로안", {.28f, .45f, .27f, 1}},
+	    {{45, 43}, L"어부 미라", {.28f, .48f, .57f, 1}},
+	    {{16, 51}, L"약초사 세나", {.53f, .54f, .30f, 1}, PersonRoutine::Work, {20, 49}},
+	    {{25, 49}, L"대장장이 오렌", {.43f, .30f, .24f, 1}, PersonRoutine::Work, {38, 51}},
+	    {{25, 57}, L"행상인 린", {.65f, .38f, .25f, 1}, PersonRoutine::Delivery, {49, 59}},
+	    {{9, 51}, L"빵집 주인 노아", {.70f, .58f, .41f, 1}, PersonRoutine::Work, {20, 49}},
+	    {{30, 50}, L"아이 유리", {.65f, .44f, .51f, 1}, PersonRoutine::Walk, {43, 58}},
+	    {{32, 41}, L"여행자 테오", {.41f, .39f, .60f, 1}, PersonRoutine::Walk, {45, 43}},
+	    {{19, 55}, L"직조공 아린", {.62f, .39f, .45f, 1}, PersonRoutine::Work, {25, 52}},
+	    {{8, 43}, L"목수 베른", {.45f, .49f, .32f, 1}, PersonRoutine::Work, {18, 45}},
+	    {{34, 49}, L"도공 루카", {.71f, .42f, .29f, 1}, PersonRoutine::Work, {26, 50}},
+	    {{24, 40}, L"경비병 에다", {.37f, .43f, .50f, 1}, PersonRoutine::Patrol, {49, 59}},
+	    {{40, 55}, L"양봉가 리오", {.70f, .60f, .27f, 1}, PersonRoutine::Work, {55, 66}},
+	    {{63, 69}, L"농부 하나", {.46f, .55f, .30f, 1}, PersonRoutine::Work, {68, 82}},
+	    {{76, 83}, L"순례자 이온", {.52f, .43f, .58f, 1}, PersonRoutine::Walk, {62, 64}},
+	    {{98, 92}, L"숯장이 오스", {.39f, .34f, .29f, 1}, PersonRoutine::Work, {124, 102}},
+	    {{123, 37}, L"길잡이 레아", {.29f, .54f, .47f, 1}, PersonRoutine::Patrol, {61, 40}},
+	    {{17, 60}, L"수습 목수 다온", {0.30f, 0.35f, 0.25f, 1}, PersonRoutine::Work, {23, 48}},
+	    {{27, 37}, L"경비병 루엔", {0.40f, 0.44f, 0.32f, 1}, PersonRoutine::Patrol, {16, 35}},
+	    {{35, 63}, L"재봉사 모아", {0.50f, 0.53f, 0.39f, 1}, PersonRoutine::Work, {42, 62}},
+	    {{46, 56}, L"우편부 세온", {0.60f, 0.35f, 0.46f, 1}, PersonRoutine::Delivery, {69, 78}},
+	    {{61, 66}, L"채집가 나린", {0.30f, 0.44f, 0.53f, 1}, PersonRoutine::Work, {47, 69}},
+	    {{74, 84}, L"순례자 세아", {0.40f, 0.53f, 0.25f, 1}, PersonRoutine::Walk, {108, 96}},
+	    {{108, 91}, L"상인 도윤", {0.50f, 0.35f, 0.32f, 1}, PersonRoutine::Delivery, {62, 64}},
+	    {{126, 39}, L"정찰병 라온", {0.60f, 0.44f, 0.39f, 1}, PersonRoutine::Patrol, {81, 48}},
+	    {{159, 120}, L"여관 주인 벨라", {0.30f, 0.53f, 0.46f, 1}, PersonRoutine::Work, {135, 111}},
+	    {{167, 122}, L"요리사 토마", {0.40f, 0.35f, 0.53f, 1}, PersonRoutine::Work, {135, 111}},
+	    {{181, 140}, L"경비대장 카일", {0.50f, 0.44f, 0.25f, 1}, PersonRoutine::Patrol, {143, 120}},
+	    {{194, 145}, L"수도사 루멘", {0.60f, 0.53f, 0.32f, 1}, PersonRoutine::Walk, {144, 113}},
+	    {{215, 158}, L"약초상 이레", {0.30f, 0.35f, 0.39f, 1}, PersonRoutine::Delivery, {144, 116}},
+	    {{229, 172}, L"양치기 노엘", {0.40f, 0.44f, 0.46f, 1}, PersonRoutine::Work, {161, 145}},
+	    {{244, 192}, L"농부 마리", {0.50f, 0.53f, 0.53f, 1}, PersonRoutine::Work, {164, 158}},
+	    {{257, 205}, L"석공 브란", {0.60f, 0.35f, 0.25f, 1}, PersonRoutine::Work, {205, 148}},
+	    {{274, 222},
+	     L"지도 제작자 루나",
+	     {0.30f, 0.44f, 0.32f, 1},
+	     PersonRoutine::Walk,
+	     {216, 190}},
+	    {{281, 229}, L"순례자 아벨", {0.40f, 0.53f, 0.39f, 1}, PersonRoutine::Walk, {222, 202}},
+	    {{181, 66}, L"행상인 소라", {0.50f, 0.35f, 0.46f, 1}, PersonRoutine::Delivery, {144, 120}},
+	    {{237, 84}, L"숲지기 렌", {0.60f, 0.44f, 0.53f, 1}, PersonRoutine::Patrol, {141, 74}}};
 	const int PersonCount = (int)(sizeof(people) / sizeof(people[0]));
 
 	struct House
@@ -499,24 +530,24 @@ namespace
 		const Person& person = people[index];
 		if (!person.actor.IsEnabled())
 			return "disabled";
-		if (inFirstLevel)
+		if (inFirstLevel && person.routine == PersonRoutine::Contact)
 			return "inactive_area";
 		if (paused)
 			return "paused";
-		if (!dialogue.empty() && speaker == person.name)
+		if (!inFirstLevel && !dialogue.empty() && speaker == person.name)
 			return "talking";
-		if (!dialogue.empty() || choosing || showMap || questJournal.IsOpen())
+		if (questJournal.IsOpen() || (inFirstLevel && firstLevel.IsSimulationPaused()) ||
+		    (!inFirstLevel && (choosing || showMap ||
+		                       (!dialogue.empty() && person.routine == PersonRoutine::Contact))))
 			return "waiting";
-		if (index < 3)
+		if (person.routine == PersonRoutine::Contact)
 			return "standing";
-		if (Distance(person.p, player) > 60)
-			return "distant";
-		if (Distance(person.p, player) < 2.8f)
-			return "watching_player";
-		if (person.blocked > 0)
+		if (person.blocked)
 			return "blocked";
 		if (person.moving)
-			return person.phase == 3 ? "returning" : "walking";
+			return person.phase == PersonPhase::Returning ? "returning" : "walking";
+		if (person.phase == PersonPhase::AtDestination && person.routine == PersonRoutine::Work)
+			return "working";
 		return "idle";
 	}
 
@@ -535,7 +566,8 @@ namespace
 		village.population = PersonCount;
 		village.lakeChoice = choice == 1 ? "listen" : choice == 2 ? "close" : "";
 		snapshot.villages.push_back(std::move(village));
-		const char* routines[] = {"짧은 왕복", "주변 순찰", "긴 왕복", "방향을 바꾸는 산책"};
+		const char* routines[] = {
+		    "퀘스트 고정 배치", "작업터 왕복", "길목 순찰", "배달 왕복", "산책"};
 		snapshot.npcs.reserve(PersonCount);
 		for (int i = 0; i < PersonCount; ++i)
 		{
@@ -544,7 +576,7 @@ namespace
 			npc.id = person.actor.Name();
 			npc.name = MonitorUtf8(person.name);
 			npc.villageId = "reedmere";
-			npc.routine = i < 3 ? "퀘스트 고정 배치" : routines[i % 4];
+			npc.routine = routines[static_cast<size_t>(person.routine)];
 			npc.state = PersonMonitorState(i);
 			Point position = person.actor.WorldPosition();
 			npc.x = position.x;
@@ -861,77 +893,183 @@ namespace
 		compacted = true;
 	}
 
+	bool PersonPathClear(Point from, Point to)
+	{
+		const int samples = std::max(1, static_cast<int>(std::ceil(Distance(from, to) * 5.f)));
+		for (int i = 0; i <= samples; ++i)
+		{
+			const float t = static_cast<float>(i) / samples;
+			if (!CanWalk({from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t}))
+				return false;
+		}
+		return true;
+	}
+
+	void BuildPersonPaths()
+	{
+		constexpr int CellCount = MapWidth * MapHeight;
+		const auto center = [](int cell)
+		{
+			return Point{static_cast<float>(cell % MapWidth), static_cast<float>(cell / MapWidth)};
+		};
+		const int jumps[] = {-1, 1, -MapWidth, MapWidth};
+		std::vector<std::array<int, 4>> links(CellCount, {-1, -1, -1, -1});
+		for (int cell = 0; cell < CellCount; ++cell)
+			for (int dir : {1, 3})
+			{
+				const int next = cell + jumps[dir];
+				if (next >= CellCount || (dir == 1 && next % MapWidth == 0) ||
+				    !PersonPathClear(center(cell), center(next)))
+					continue;
+				links[cell][dir] = next;
+				links[next][dir - 1] = cell;
+			}
+
+		std::vector<int> parent(CellCount);
+		std::vector<int> frontier;
+		frontier.reserve(CellCount);
+		for (auto& person : people)
+		{
+			if (person.routine == PersonRoutine::Contact)
+				continue;
+			const int homeX = static_cast<int>(std::round(person.home.x));
+			const int homeY = static_cast<int>(std::round(person.home.y));
+			int start = -1;
+			float closestHome = 3.f;
+			for (int y = homeY - 2; y <= homeY + 2; ++y)
+				for (int x = homeX - 2; x <= homeX + 2; ++x)
+				{
+					if (x < 0 || x >= MapWidth || y < 0 || y >= MapHeight)
+						continue;
+					const int cell = y * MapWidth + x;
+					const float distance = Distance(person.home, center(cell));
+					if (distance < closestHome && PersonPathClear(person.home, center(cell)))
+					{
+						start = cell;
+						closestHome = distance;
+					}
+				}
+			if (start < 0)
+				continue;
+
+			const Point requested = VillagePoint(person.destination);
+			int best = -1;
+			float bestDistance = static_cast<float>(MapWidth + MapHeight);
+			std::fill(parent.begin(), parent.end(), -1);
+			parent[start] = start;
+			frontier.clear();
+			frontier.push_back(start);
+			for (size_t head = 0; head < frontier.size(); ++head)
+			{
+				const int cell = frontier[head];
+				const Point p = center(cell);
+				const float distance = Distance(p, requested);
+				if (distance < bestDistance && Distance(p, person.home) >= 4.f &&
+				    Distance(p, WorldTravel::VillageGate) > 1.6f &&
+				    Distance(p, people[0].home) > 1.6f && Distance(p, people[1].home) > 1.6f &&
+				    Distance(p, people[2].home) > 1.6f && Distance(p, rune) > 1.6f &&
+				    Distance(p, fragment) > 1.6f && Distance(p, shrine) > 1.6f)
+				{
+					best = cell;
+					bestDistance = distance;
+				}
+				for (int next : links[cell])
+					if (next >= 0 && parent[next] < 0)
+					{
+						parent[next] = cell;
+						frontier.push_back(next);
+					}
+			}
+			if (best < 0)
+				continue;
+
+			person.path.clear();
+			for (int cell = best; cell != start; cell = parent[cell])
+				person.path.push_back(center(cell));
+			if (closestHome > .01f)
+				person.path.push_back(center(start));
+			person.path.push_back(person.home);
+			std::reverse(person.path.begin(), person.path.end());
+		}
+	}
+
 	void UpdatePerson(int index, float dt)
 	{
 		Person& person = people[index];
-		person.moving = false;
-		if (index < 3 || !dialogue.empty() || choosing || showMap ||
-		    Distance(person.p, player) > 60)
+		person.moving = person.blocked = false;
+		if (person.path.size() < 2 || paused || questJournal.IsOpen() ||
+		    (!inFirstLevel &&
+		     (choosing || showMap || (!dialogue.empty() && speaker == person.name))))
 			return;
-		if (Distance(person.p, player) < 2.8f)
+
+		if (person.phase == PersonPhase::Rest || person.phase == PersonPhase::AtDestination)
 		{
-			Point delta = {player.x - person.p.x, player.y - person.p.y};
-			person.facing = std::abs(delta.x - delta.y) > std::abs(delta.x + delta.y)
-			                    ? (delta.x > delta.y ? 0 : 2)
-			                    : (delta.x + delta.y > 0 ? 1 : 3);
-			return;
+			person.timer -= dt;
+			if (person.timer > 0)
+				return;
+			if (person.phase == PersonPhase::Rest)
+			{
+				person.phase = PersonPhase::Outbound;
+				person.waypoint = 1;
+			}
+			else
+			{
+				person.phase = PersonPhase::Returning;
+				person.waypoint = person.path.size() - 2;
+			}
 		}
-		person.timer -= dt;
-		if (person.timer <= 0)
+
+		const bool outbound = person.phase == PersonPhase::Outbound;
+		const size_t end = outbound ? person.path.size() - 1 : 0;
+		Point target = person.path[person.waypoint];
+		float distance = Distance(person.p, target);
+
+		if (distance < .08f)
 		{
-			person.phase = (person.phase + 1) % 4;
-			int routine = index % 4;
-			person.timer = person.phase % 2 ? 7.f
-			                                : (routine == 0   ? .8f
-			                                   : routine == 1 ? 6.f
-			                                                  : 2.f + routine);
+			if (person.waypoint == end)
+			{
+				person.phase = outbound ? PersonPhase::AtDestination : PersonPhase::Rest;
+				person.timer = outbound && person.routine == PersonRoutine::Work ? 5.f : 2.f;
+				return;
+			}
+			person.waypoint = outbound ? person.waypoint + 1 : person.waypoint - 1;
+			target = person.path[person.waypoint];
+			distance = Distance(person.p, target);
 		}
-		if (person.phase % 2 == 0)
-			return;
-		const Point offsets[] = {{3, 0}, {0, 3}, {-2, 2}, {2, -2}};
-		Point offset = offsets[index % 4];
-		if (index % 4 == 2)
+
+		if (!inFirstLevel && person.waypoint != end && distance < 1.65f &&
+		    Distance(target, player) < 1.15f)
 		{
-			// Travelers take longer trips; wanderers choose a new bearing each outing.
-			offset.x *= 1.4f;
-			offset.y *= 1.4f;
+			const size_t nextWaypoint = outbound ? person.waypoint + 1 : person.waypoint - 1;
+			if (PersonPathClear(person.p, person.path[nextWaypoint]))
+			{
+				person.waypoint = nextWaypoint;
+				target = person.path[nextWaypoint];
+				distance = Distance(person.p, target);
+			}
 		}
-		if (index % 4 == 3)
+
+		const float speed = person.routine == PersonRoutine::Delivery ? 1.55f
+		                    : person.routine == PersonRoutine::Patrol ? 1.25f
+		                                                              : .95f;
+		const float step = std::min(distance, speed * dt);
+		const float angle = std::atan2(target.y - person.p.y, target.x - person.p.x);
+		const float playerDistance = inFirstLevel ? 2.f : Distance(person.p, player);
+		for (float turn : {0.f, .9f, -.9f, 1.6f, -1.6f})
 		{
-			float angle = std::floor(elapsed / 20) * 2.4f + index;
-			offset = {std::cos(angle) * 2.5f, std::sin(angle) * 2.5f};
-		}
-		Point target = person.phase == 3
-		                   ? person.home
-		                   : Point{person.home.x + offset.x, person.home.y + offset.y};
-		float distance = Distance(target, person.p);
-		if (distance < .15f)
-		{
-			person.timer = 0;
-			return;
-		}
-		float step = std::min(distance, (0.8f + (index % 4) * .25f) * dt);
-		float angle = std::atan2(target.y - person.p.y, target.x - person.p.x);
-		for (float turn : {0.f, .7f, -.7f, 1.4f, -1.4f})
-		{
-			Point delta = {std::cos(angle + turn) * step, std::sin(angle + turn) * step};
-			Point next = {person.p.x + delta.x, person.p.y + delta.y};
-			if (!CanWalk(next) || Distance(next, player) < 1.2f)
+			const Point delta = {std::cos(angle + turn) * step, std::sin(angle + turn) * step};
+			const Point next = {person.p.x + delta.x, person.p.y + delta.y};
+			if (!CanWalk(next) ||
+			    (!inFirstLevel && Distance(next, player) < std::min(1.15f, playerDistance)))
 				continue;
 			person.p = next;
 			person.moving = true;
-			person.blocked = 0;
 			person.facing = std::abs(delta.x - delta.y) > std::abs(delta.x + delta.y)
 			                    ? (delta.x > delta.y ? 0 : 2)
 			                    : (delta.x + delta.y > 0 ? 1 : 3);
 			return;
 		}
-		person.blocked += dt;
-		if (person.blocked > 1)
-		{
-			person.timer = 0;
-			person.blocked = 0;
-		}
+		person.blocked = true;
 	}
 
 	void UpdateAnimal(Animal& a, float dt)
@@ -1445,7 +1583,9 @@ namespace
 		int frame = moving ? (int)(elapsed * cadence) % 8 : 8;
 		renderer->Character(
 		    p.x, p.y + breath, hero ? playerFacing : people[index].facing, frame, coat);
-		if (!hero && index >= 3 && people[index].phase == 2)
+		if (!hero && people[index].routine == PersonRoutine::Work &&
+		    people[index].phase == PersonPhase::AtDestination &&
+		    (dialogue.empty() || speaker != people[index].name))
 		{
 			float lift = std::sin(elapsed * (2 + index % 3)) * 3;
 			renderer->Rect(p.x + 10, p.y - 28 + lift, 9, 5, {.65f, .48f, .25f, 1});
@@ -1893,6 +2033,7 @@ namespace
 				                      Gold);
 			    }
 		    });
+		BuildPersonPaths();
 		tutorialScene.UI().AddChild("HUD").SetDraw(
 		    [](Actor&, Renderer&)
 		    {
@@ -2180,8 +2321,10 @@ namespace
 		{
 			people[i].actor.SetWorldPosition(people[i].home);
 			people[i].timer = 1.f + (i % 5);
-			people[i].phase = 0;
-			people[i].blocked = 0;
+			people[i].phase = PersonPhase::Rest;
+			people[i].waypoint = 0;
+			people[i].facing = 1;
+			people[i].blocked = false;
 			people[i].moving = false;
 		}
 		animals.clear();
@@ -2421,6 +2564,10 @@ namespace
 			return;
 		if (inFirstLevel)
 		{
+			if (!firstLevel.IsSimulationPaused())
+				for (int i = 0; i < PersonCount; ++i)
+					if (people[i].actor.IsEnabled())
+						UpdatePerson(i, std::min(realDelta, .10f));
 			if (firstLevel.Update(realDelta, keys))
 				ClearGameplayInput();
 			return;

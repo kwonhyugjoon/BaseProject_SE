@@ -8,6 +8,7 @@
 int main()
 {
 	assert(PersonCount == 38 && MapWidth == 192 && MapHeight == 176);
+	BuildTutorialForest();
 	BuildTutorialScene();
 	Reset();
 	MonitorSnapshot snapshot = CaptureMonitorState();
@@ -29,21 +30,70 @@ int main()
 	assert(CaptureMonitorState().villages[0].lakeChoice == "close");
 	questJournal.Reset();
 	dialogue.clear();
+	const Point restingPlayer = player;
+	std::array<bool, PersonCount> moved = {};
 	for (int i = 3; i < PersonCount; ++i)
 	{
-		player = {people[i].home.x + 10, people[i].home.y + 10};
-		bool moved = false;
-		for (int step = 0; step < 1800; ++step)
-		{
-			elapsed += 1.f / 120;
-			UpdatePerson(i, 1.f / 120);
-			assert(CanWalk(people[i].p));
-			moved = moved || people[i].moving;
-		}
-		assert(moved);
+		const Person& person = people[i];
+		assert(person.path.size() >= 2 && Distance(person.path.back(), person.home) >= 4.f);
+		for (size_t point = 1; point < person.path.size(); ++point)
+			assert(PersonPathClear(person.path[point - 1], person.path[point]));
 	}
+	for (int step = 0; step < 360; ++step)
+	{
+		elapsed += 1.f / 30;
+		tutorialScene.Update(1.f / 30);
+		for (int i = 3; i < PersonCount; ++i)
+		{
+			assert(CanWalk(people[i].p));
+			moved[i] = moved[i] || Distance(people[i].p, people[i].home) > .2f;
+		}
+	}
+	assert(Distance(player, restingPlayer) == 0);
+	int distant = 0;
+	for (int i = 3; i < PersonCount; ++i)
+		if (Distance(people[i].home, restingPlayer) > 60.f)
+		{
+			++distant;
+			assert(moved[i]);
+		}
+	assert(distant > 0 && std::count(moved.begin() + 3, moved.end(), true) >= 32);
 	for (int i = 0; i < 3; ++i)
 		assert(Distance(people[i].p, people[i].home) == 0);
+
+	Reset(false);
+	player = people[1].home;
+	Person& worker = people[3];
+	bool worked = false, returned = false;
+	for (int step = 0; step < 1800 && !returned; ++step)
+	{
+		UpdatePerson(3, 1.f / 30);
+		if (worker.phase == PersonPhase::AtDestination)
+		{
+			assert(Distance(worker.p, worker.path.back()) < .1f &&
+			       PersonMonitorState(3) == "working");
+			worked = true;
+		}
+		returned = worked && worker.phase == PersonPhase::Rest;
+	}
+	assert(worked && returned && Distance(worker.p, worker.home) < .1f);
+
+	Reset(false);
+	regionSeeds[static_cast<size_t>(WorldTravel::Region::Passage)] = 42;
+	EnterRegion(WorldTravel::Region::Passage);
+	for (int step = 0; step < 180; ++step)
+	{
+		lastFrame = FrameClock::now() - std::chrono::milliseconds(33);
+		UpdateFrame();
+	}
+	assert(Distance(worker.p, worker.home) > .2f && PersonMonitorState(3) != "inactive_area");
+	const Point beforePause = worker.p;
+	paused = true;
+	lastFrame = FrameClock::now() - std::chrono::milliseconds(105);
+	UpdateFrame();
+	assert(Distance(worker.p, beforePause) == 0);
+	Reset(false);
+
 	// All twenty new dialogue indices must stay inside their own dialogue table.
 	for (int i = 18; i < PersonCount; ++i)
 	{
@@ -55,5 +105,6 @@ int main()
 	Reset();
 	for (const auto& person : people)
 		assert(Distance(person.p, person.home) == 0 && !person.moving);
-	puts("38 NPCs, 35 moving routines, 20 dialogue indices, quest positions and reset passed.");
+	puts(
+	    "38 NPCs, 35 routes, distant and cross-region routines, work and return, dialogue and reset passed.");
 }

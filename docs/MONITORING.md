@@ -23,7 +23,7 @@ HTML은 파일을 직접 더블클릭하는 대신 위 로컬 주소로 연다. 
 - **몹**: 현재 불러온 전투 지역의 배치 수, 생존 수, 재등장 대기 수를 표시한다. 경계 파수체를 포함해 총 13종을 구분하며 고룡은 NPC로 집계한다. 아직 전투 지역에 진입하지 않았다면 미방문 상태다. 지역 키는 [지역 이동](WORLD_TRAVEL.md)을 따른다.
 - 갈림물 서고의 소문에는 원정 진행에 따라 북쪽 문, 봉인의 원리, 최종 결정의 결과가 표시된다. [봉인의 결말](BOUNDARY_EXPEDITION.md)
 
-NPC의 ‘현재 상태’는 기존 AI의 조건과 이동값을 읽어 표시한 관측값이다. 새로운 AI 상태 머신을 추가하지 않는다. 다른 지역의 NPC는 `inactive_area`로 표시하며 위치 갱신을 중단한다. 사냥터를 떠나면 몹 수는 마지막 상태를 유지한다. 일시정지 중에도 연결은 유지되고 정지 상태를 보낸다.
+NPC의 ‘현재 상태’는 게임의 실제 일과와 이동값을 읽어 표시한다. 갈대여울의 일과 NPC 35명은 플레이어가 다른 지역에 있어도 현재 위치와 이동·작업·복귀 상태를 보낸다. 다른 지역의 고정 퀘스트 NPC는 `inactive_area`로 표시한다. 사냥터를 떠나면 몹 수는 마지막 상태를 유지하며 일시정지 중에도 모니터 연결을 유지한다.
 
 새 드워프 NPC의 활성 지역 위치·표시/활성 여부는 해당 Actor에서 읽고, 다른 지역에서는 초기 배치와 inactive_area를 표시한다. 드워프 대화·일지 중에는 정지 상태를 전송한다.
 
@@ -51,7 +51,7 @@ Actor의 `visible` / `enabled`는 그래프의 표시·활성 설정이다. 현�
 | `hunting.loaded` | 첫 사냥터가 생성되었는지 여부 |
 | `hunting.types[]` | 몹 종류별 `kind`, `name`, `total`, `alive`, `dead` |
 
-NPC 상태: `standing`, `idle`, `walking`, `returning`, `talking`, `watching_player`, `blocked`, `distant`, `waiting`, `paused`, `inactive_area`, `disabled`.
+갈대여울 NPC는 `standing`, `idle`, `walking`, `returning`, `working`, `talking`, `blocked`, `waiting`, `paused`, `inactive_area`, `disabled`로 표시한다.
 
 `lakeChoice`: `null`, `listen`, `close`. 몹 종류: `slime`, `bandit`, `archer`, `priest`, `wolf`, `beetle`, `guardian`, `scale_lizard`, `wind_sprite`, `emberling`. `facing`: `0` 동, `1` 남, `2` 서, `3` 북(화면 방향).
 
