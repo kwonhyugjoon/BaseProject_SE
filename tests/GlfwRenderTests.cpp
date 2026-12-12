@@ -141,6 +141,12 @@ int main(int argc, char** argv)
 		BuildTutorialForest();
 		BuildTutorialScene();
 		Reset();
+		const auto minimap = r.CaptureModel({0, 0},
+		                                    []
+		                                    {
+			                                    MiniMap(false);
+		                                    });
+		assert(!minimap.empty() && minimap.size() < 5000);
 		auto drawWeather = [&](WorldDetails::Weather weather, double seconds, bool post)
 		{
 			r.Begin(width, height, 0, {0, 0});
@@ -235,18 +241,37 @@ int main(int argc, char** argv)
 			assert(glGetError() == GL_NO_ERROR);
 		}
 
-		// Simulate a window manager applying a non-16:9 framebuffer on maximize.
-		glfwSetWindowSize(gameWindow, 1200, 800);
-		glfwPollEvents();
-		int framebufferWidth = 0, framebufferHeight = 0;
-		glfwGetFramebufferSize(gameWindow, &framebufferWidth, &framebufferHeight);
-		Resize(framebufferWidth, framebufferHeight);
-		assert(width * ViewHeight == height * ViewWidth && outputY > 0);
-		drawVillage();
-		std::array<unsigned char, 4> edge = {};
-		glReadPixels(framebufferWidth / 2, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, edge.data());
-		assert(edge[0] == 0 && edge[1] == 0 && edge[2] == 0);
-		assert(glGetError() == GL_NO_ERROR);
+		auto checkFraming = [&](int requestedWidth, int requestedHeight)
+		{
+			glfwSetWindowSize(gameWindow, requestedWidth, requestedHeight);
+			glfwPollEvents();
+			int framebufferWidth = 0, framebufferHeight = 0;
+			glfwGetFramebufferSize(gameWindow, &framebufferWidth, &framebufferHeight);
+			Resize(framebufferWidth, framebufferHeight);
+			assert(width * ViewHeight == height * ViewWidth);
+			drawVillage();
+			auto isBlack = [](int x, int y)
+			{
+				std::array<unsigned char, 4> pixel = {};
+				glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
+				return pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0;
+			};
+			if (outputY > 0)
+				assert(isBlack(framebufferWidth / 2, 0) &&
+				       isBlack(framebufferWidth / 2, framebufferHeight - 1));
+			if (outputX > 0)
+				assert(isBlack(0, framebufferHeight / 2) &&
+				       isBlack(framebufferWidth - 1, framebufferHeight / 2));
+			assert(!isBlack(framebufferWidth / 2, framebufferHeight / 2));
+			assert(glGetError() == GL_NO_ERROR);
+		};
+		// Exercise the minimum 16:9 viewport and black bars in both orientations.
+		checkFraming(1024, 576);
+		assert(outputX == 0 && outputY == 0);
+		checkFraming(1200, 800);
+		assert(outputY > 0);
+		checkFraming(1360, 650);
+		assert(outputX > 0);
 
 		Reset(false);
 		const PatrolFight& patrol = patrolFights[0];

@@ -2449,17 +2449,22 @@ namespace
 		renderer->Rect(left, top, MapWidth * scale, MapHeight * scale, {.18f, .27f, .22f, 1});
 		auto road = [&](const Point* points, int count)
 		{
+			const Color color = {.58f, .53f, .35f, 1};
+			const float radius = scale * .65f;
+			Point a = {left + points[0].x * scale, top + points[0].y * scale};
+			renderer->Ellipse(a.x, a.y, radius, radius, color);
 			for (int i = 1; i < count; ++i)
 			{
-				Point a = points[i - 1], b = points[i];
-				float d = Distance(a, b);
-
-				for (float t = 0; t < d; t += .7f)
-					renderer->Ellipse(left + (a.x + (b.x - a.x) * t / d) * scale,
-					                  top + (a.y + (b.y - a.y) * t / d) * scale,
-					                  scale * .65f,
-					                  scale * .65f,
-					                  {.58f, .53f, .35f, 1});
+				const Point b = {left + points[i].x * scale, top + points[i].y * scale};
+				const float inverseLength = radius / Distance(a, b);
+				const Point normal = {(a.y - b.y) * inverseLength, (b.x - a.x) * inverseLength};
+				renderer->Polygon({{a.x + normal.x, a.y + normal.y},
+				                   {b.x + normal.x, b.y + normal.y},
+				                   {b.x - normal.x, b.y - normal.y},
+				                   {a.x - normal.x, a.y - normal.y}},
+				                  color);
+				renderer->Ellipse(b.x, b.y, radius, radius, color);
+				a = b;
 			}
 		};
 		road(route, 8);
@@ -2503,7 +2508,8 @@ namespace
 		renderer->Ellipse(left + player.x * scale, top + player.y * scale, 4, 4, Cream);
 		renderer->Text(left,
 		               top - 26,
-		               expanded ? L"갈대여울 · 노란 점: 목표 / 흰 점: 나" : L"여행 지도  [M]",
+		               expanded ? L"갈대여울 · 노랑: 목표 / 흰색: 나 · [M] 닫기"
+		                        : L"여행 지도  [M]",
 		               Cream);
 
 		if (expanded)
@@ -2516,24 +2522,23 @@ namespace
 			               top + VillagePoint({49, 27}).y * scale,
 			               L"거울 호수",
 			               Cream);
-			renderer->Text(left + VillagePoint({15, 59}).x * scale,
-			               top + VillagePoint({15, 59}).y * scale,
+			renderer->Text(left + VillagePoint({15, 59}).x * scale - 112,
+			               top + VillagePoint({15, 59}).y * scale - 14,
 			               L"갈대여울 마을",
 			               Cream);
 			renderer->Text(left + VillagePoint({62, 89}).x * scale,
-			               top + VillagePoint({62, 89}).y * scale,
+			               top + VillagePoint({62, 89}).y * scale - 24,
 			               L"동쪽 농가",
 			               Cream);
-			renderer->Text(left + VillagePoint({104, 114}).x * scale,
-			               top + VillagePoint({104, 114}).y * scale,
+			renderer->Text(left + VillagePoint({104, 114}).x * scale + 8,
+			               top + VillagePoint({104, 114}).y * scale + 4,
 			               L"옛 성터",
 			               Cream);
+			const float legendY = top + MapHeight * scale - 58;
+			renderer->Rect(left + 12, legendY + 8, 8, 8, Teal);
+			renderer->Text(left + 28, legendY, L"옛 교역로 → 솔바람 분지", Teal);
 			renderer->Text(
-			    left + gate.x * scale, top + gate.y * scale + 10, L"옛 교역로 → 솔바람 분지", Teal);
-			renderer->Text(left + 5 * scale,
-			               top + MapHeight * scale - 28,
-			               L"깊은 숲 · 길을 잃으면 익숙한 길로 돌아옵니다",
-			               Cream);
+			    left + 12, legendY + 26, L"깊은 숲 · 길을 잃으면 익숙한 길로 돌아옵니다", Cream);
 		}
 	}
 
@@ -2546,6 +2551,13 @@ namespace
 
 	void Hud()
 	{
+		if (showMap)
+		{
+			MiniMap(true);
+			renderer->Flush();
+			return;
+		}
+
 		renderer->Rect(22, 20, 590, 116, Panel);
 		renderer->Rect(22, 20, 4, 116, Gold);
 		renderer->Text(42, 31, L"갈대여울  /  지도 밖의 첫 걸음", Gold);
@@ -2556,10 +2568,10 @@ namespace
 		renderer->Text(42, 94, time, {.61f, .70f, .64f, 1});
 		MiniMap(false);
 		renderer->Text(
-		    width - 210.f, 116, postprocess ? L"[P] 후처리 켜짐" : L"[P] 후처리 꺼짐", Teal);
+		    width - 210.f, 92, postprocess ? L"[P] 후처리 켜짐" : L"[P] 후처리 꺼짐", Teal);
 		const auto& world = firstLevel.World();
 		const auto weather = WorldDetails::WeatherAt(WorldTravel::Region::Village, world.seconds);
-		renderer->Text(width - 330.f, 116, WorldDetails::WeatherName(weather), Gold);
+		renderer->Text(width - 330.f, 92, WorldDetails::WeatherName(weather), Gold);
 		renderer->Rect(22, height - 54.f, width - 44.f, 34, Panel);
 		renderer->Text(
 		    38,
@@ -2568,7 +2580,7 @@ namespace
 		    Cream);
 		int nearbyId = Nearby();
 
-		if (nearbyId >= 0 && dialogue.empty() && !choosing && !paused && !showMap && !marketOpen)
+		if (nearbyId >= 0 && dialogue.empty() && !choosing && !paused && !marketOpen)
 		{
 			std::wstring name = nearbyId < PersonCount          ? people[nearbyId].name
 			                    : nearbyId == PersonCount       ? L"오래된 표석"
@@ -2580,7 +2592,7 @@ namespace
 			renderer->Text(width * .5f - 160, height - 99.f, L"[E] " + name, Gold);
 		}
 
-		if (travelNoticeTime > 0 && dialogue.empty() && !showMap && !paused)
+		if (travelNoticeTime > 0 && dialogue.empty() && !paused)
 		{
 			renderer->Rect(22, height - 158.f, width - 44.f, 42, Panel);
 			renderer->Text(38, height - 150.f, travelNotice, Gold);
@@ -2619,9 +2631,6 @@ namespace
 			    64, height - 160.f, L"[2] 종을 감싸 잠재운다 — 호수는 조용해집니다.", Cream);
 			renderer->Text(64, height - 115.f, L"선택 후에는 마을로 돌아가 발견을 전하세요.", Teal);
 		}
-
-		if (showMap)
-			MiniMap(true);
 
 		if (marketOpen)
 		{
