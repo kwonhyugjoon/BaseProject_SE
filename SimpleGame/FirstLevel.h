@@ -187,6 +187,7 @@ class FirstLevel
 	int m_Width = 1280, m_Height = 800;
 	bool m_Paused = false;
 	std::array<Tile, Columns * Rows> m_Tiles;
+	std::array<uint8_t, Columns * Rows> m_PondNeighbors = {};
 	std::array<float, (Columns + 1) * (Rows + 1)> m_RoadCoverage = {};
 	std::array<int, Columns * Rows> m_Distance;
 	std::vector<Enemy> m_Enemies;
@@ -246,6 +247,7 @@ class FirstLevel
 	void UpdatePlayer(float dt);
 	void UpdateEnemy(Enemy& enemy, float dt);
 	void BuildScene();
+	void DrawPond(Renderer& renderer, int cell, Point center) const;
 	void BuildDwarfScene();
 	void BuildDragonScene();
 	void BuildCoastScene();

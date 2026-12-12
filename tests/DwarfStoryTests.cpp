@@ -153,7 +153,7 @@ int main()
 	       beetleModel.size() != guardianModel.size());
 
 	std::vector<unsigned char> cachedData;
-	assert(LoadAssetCache(L"level-models-v5.mesh", 5, 4 * 1024 * 1024, cachedData));
+	assert(LoadAssetCache(L"level-models-v6.mesh", 6, 4 * 1024 * 1024, cachedData));
 	LevelModels reloaded;
 	reloaded.Load();
 	for (int i = 0; i < static_cast<int>(LevelModel::Count); ++i)

@@ -5,6 +5,7 @@ it under the terms of the What The Hell License. Do it plz.
 This program is distributed WITHOUT ANY WARRANTY.
 */
 #include "stdafx.h"
+#include "RainVisual.h"
 #include "Renderer.h"
 #include "FirstLevel.h"
 #include "GameSave.h"
@@ -430,6 +431,17 @@ namespace
 		        height * .53f + (p.x + p.y - camera.x - camera.y) * 11.5f - z * 23};
 	}
 
+	RainVisual::Surface VillageRainSurface(Point point)
+	{
+		for (const auto& house : houses)
+		{
+			const float across = std::abs(point.x - house.p.x) / (house.w * .6f);
+			if (across < 1.f && std::abs(point.y - house.p.y) < house.d * .6f)
+				return {4.2f - 1.5f * across, false};
+		}
+		return {0, InLake(point)};
+	}
+
 	Color Shade(Color c, float factor)
 	{
 		return {c.r * factor, c.g * factor, c.b * factor, c.a};
@@ -451,18 +463,33 @@ namespace
 		                  material);
 	}
 
-	void GroundEllipse(
-	    Point p, float rx, float ry, Color c, float z = 0, Material material = Material::Plain)
+	float ShorelineScale(float angle)
+	{
+		return 1.f + .034f * std::sin(angle * 3.f + .8f) + .025f * std::cos(angle * 5.f - .5f) +
+		       .015f * std::sin(angle * 8.f);
+	}
+
+	void GroundEllipse(Point p,
+	                   float rx,
+	                   float ry,
+	                   Color c,
+	                   float z = 0,
+	                   Material material = Material::Plain,
+	                   bool shoreline = false)
 	{
 		std::vector<Point> points;
 		std::vector<Point> uv;
-		int segments = material == Material::Water ? 96 : 64;
+		int segments = shoreline ? 96 : 64;
 		points.reserve(segments);
+		if (material == Material::Water || material == Material::Trail)
+			uv.reserve(segments);
 
 		for (int i = 0; i < segments; ++i)
 		{
 			float a = i * 2 * Pi / segments;
-			points.push_back(Project({p.x + rx * std::cos(a), p.y + ry * std::sin(a)}, z));
+			float radius = shoreline ? ShorelineScale(a) : 1.f;
+			points.push_back(
+			    Project({p.x + rx * radius * std::cos(a), p.y + ry * radius * std::sin(a)}, z));
 			if (material == Material::Water || material == Material::Trail)
 				uv.push_back({std::cos(a), std::sin(a)});
 		}
@@ -1537,13 +1564,27 @@ namespace
 		}
 	}
 
+	void DrawSmoke(Point base, float radius, float height, Color color)
+	{
+		renderer->Polygon({{base.x - radius, base.y},
+		                   {base.x + radius, base.y},
+		                   {base.x + radius * 1.8f, base.y - height},
+		                   {base.x - radius * 1.4f, base.y - height}},
+		                  color,
+		                  Material::Smoke,
+		                  {{-1, 0}, {1, 0}, {1, 1}, {-1, 1}});
+	}
+
 	void DrawFire(Point p)
 	{
 		Point s = Project(p);
-		float flicker = std::sin(elapsed * 9 + p.x) * 3;
-		GroundEllipse(p, 1.5f, 1.2f, {.18f, .17f, .13f, 1}, 0, Material::Stone);
-		Box(p, 1.2f, .3f, .24f, {.31f, .18f, .085f, 1}, Material::Wood);
-		renderer->SoftEllipse(s.x, s.y - 8, 88 + flicker, 52, {2.0f, .72f, .16f, .18f});
+		const float flicker = std::sin(elapsed * 6.5f + p.x) * .16f;
+		renderer->SoftEllipse(s.x, s.y + 5, 72, 31, {1.20f, .48f, .15f, .26f + flicker * .20f});
+		GroundEllipse(p, 1.28f, 1.f, {.22f, .20f, .16f, 1}, 0, Material::Stone);
+		Box(p, 1.22f, .28f, .19f, {.28f, .17f, .10f, 1}, Material::Wood);
+		Box(p, .25f, 1.02f, .29f, {.36f, .21f, .12f, 1}, Material::Wood);
+		renderer->SoftEllipse(s.x, s.y - 5, 32, 14, {1.67f, .48f, .10f, .26f});
+		DrawSmoke({s.x, s.y - 12}, 31, 146, {.43f, .42f, .37f, .43f});
 
 		renderer->Polygon(
 		    {{s.x - 25, s.y}, {s.x + 25, s.y}, {s.x + 25, s.y - 58}, {s.x - 25, s.y - 58}},
@@ -1551,24 +1592,14 @@ namespace
 		    Material::Flame,
 		    {{-1, 0}, {1, 0}, {1, 1}, {-1, 1}});
 
-		for (int i = 0; i < 12; ++i)
+		for (int i = 0; i < 8; ++i)
 		{
-			float age = std::fmod(elapsed * .6f + i * .0833f, 1.f);
+			float age = std::fmod(elapsed * (.53f + .07f * (i % 3)) + i * .137f, 1.f);
 			renderer->Ellipse(s.x + std::sin(i * 3.f + elapsed) * age * 20,
 			                  s.y - 20 - age * 64,
-			                  1.4f,
-			                  2,
-			                  {2.1f, 1.1f, .3f, (1 - age) * .8f});
-		}
-
-		for (int i = 0; i < 4; ++i)
-		{
-			float age = std::fmod(elapsed * .22f + i * .25f, 1.f);
-			renderer->SoftEllipse(s.x + age * 20,
-			                      s.y - 38 - age * 70,
-			                      8 + age * 22,
-			                      12 + age * 14,
-			                      {.39f, .39f, .32f, (1 - age) * .2f});
+			                  .85f - age * .34f,
+			                  1.35f - age * .55f,
+			                  {1.52f, .69f, .19f, (1 - age) * .75f});
 		}
 	}
 
@@ -1705,16 +1736,7 @@ namespace
 		renderer->Model(origin, (*h.model)[0]);
 		Point chimney = {h.p.x + h.w * .25f, h.p.y - h.d * .15f};
 		Point smoke = Project({chimney.x + .27f, chimney.y + .27f}, 4.85f);
-
-		for (int i = 0; i < 5; ++i)
-		{
-			float age = std::fmod(elapsed * .18f + i * .2f, 1.f);
-			renderer->SoftEllipse(smoke.x + age * 24 + std::sin(age * 6 + h.p.x) * 4,
-			                      smoke.y - age * 60,
-			                      5 + age * 16,
-			                      8 + age * 15,
-			                      {.75f, .76f, .68f, (1 - age) * .17f});
-		}
+		DrawSmoke(smoke, 11, 81, {.59f, .60f, .56f, .39f});
 	}
 
 	void BuildTreeModels(const Tree& t)
@@ -1972,14 +1994,19 @@ namespace
 			GroundQuad(p.x - .5f, p.y - .35f, 1, .7f, Cream, .4f);
 			return;
 		}
-		GroundEllipse(p, 2, 1.8f, {.18f, .27f, .24f, 1});
+		const Point base = Project(p);
+		renderer->SoftEllipse(base.x + 6, base.y + 4, 66, 28, {.08f, .11f, .08f, .52f});
+		GroundEllipse(p, 1.12f, .92f, {.32f, .35f, .28f, 1}, 0, Material::Dirt);
+		Box(p, 1.47f, 1.12f, .22f, {.36f, .40f, .34f, 1}, Material::Stone);
 		Box(p, 1.2f, .9f, id == 0 ? 2.3f : 1.25f, {.46f, .54f, .47f, 1}, Material::Stone);
-		Point top = Project(p, id == 0 ? 1.6f : 1.6f);
+		const Point top = Project(p, 1.6f);
 		Color light = choice == 2 && id == 2 ? Shade(Cream, .6f) : Teal;
-		renderer->SoftEllipse(top.x, top.y, 35, 42, {light.r, light.g, light.b, .26f});
+		renderer->SoftEllipse(top.x, top.y, 25, 31, {light.r, light.g, light.b, .22f});
 		renderer->Polygon(
 		    {{top.x, top.y - 10}, {top.x + 5, top.y}, {top.x, top.y + 10}, {top.x - 5, top.y}},
 		    light);
+		renderer->Polygon({{top.x, top.y - 10}, {top.x, top.y + 10}, {top.x - 5, top.y}},
+		                  Shade(light, .73f));
 
 		if (id == 2 && choice == 2)
 			renderer->Rect(top.x - 9, top.y - 5, 18, 10, {.45f, .35f, .27f, 1});
@@ -2099,6 +2126,11 @@ namespace
 		CompactVillageLayout();
 		groundActors.SetLayer(ActorLayer::Ground);
 		effectActors.SetLayer(ActorLayer::Effect);
+		effectActors.AddChild("Rain").SetDraw(
+		    [](Actor&, Renderer& r)
+		    {
+			    RainVisual::Draw(r, camera, width, height, Project, VillageRainSurface);
+		    });
 		for (int y = -WorldTravel::VisualMargin; y < MapHeight + WorldTravel::VisualMargin; y += 8)
 			for (int x = -WorldTravel::VisualMargin; x < MapWidth + WorldTravel::VisualMargin;
 			     x += 8)
@@ -2216,16 +2248,17 @@ namespace
 		lake.SetDraw(
 		    [](Actor& a, Renderer&)
 		    {
-			    GroundEllipse(
-			        a.WorldPosition(), 13.3f, 11.3f, {.57f, .53f, .36f, 1}, 0, Material::Dirt);
-			    GroundEllipse(a.WorldPosition(), 12.8f, 10.8f, {.25f, .46f, .38f, 1});
-			    GroundEllipse(a.WorldPosition(), 12, 10, {.20f, .46f, .43f, 1}, 0, Material::Water);
+			    const Point p = a.WorldPosition();
+			    GroundEllipse(p, 13.1f, 11.1f, {.46f, .42f, .30f, 1}, 0, Material::Dirt, true);
+			    GroundEllipse(p, 12.55f, 10.55f, {.29f, .32f, .24f, 1}, 0, Material::Dirt, true);
+			    GroundEllipse(p, 12, 10, {.22f, .43f, .39f, 1}, 0, Material::Water, true);
 		    });
-		for (int i = 0; i < 28; ++i)
+		for (int i = 0; i < 23; ++i)
 		{
-			float angle = i * 2 * Pi / 28 + .035f * std::sin(i * 9.f);
+			const float angle = i * 2 * Pi / 23 + .10f * std::sin(i * 9.f);
+			const float edge = ShorelineScale(angle) * (1.f + .014f * std::cos(i * 5.f));
 			lake.AddChild("Reeds/" + std::to_string(i),
-			              {std::cos(angle) * 12.65f, std::sin(angle) * 10.65f})
+			              {std::cos(angle) * 12.56f * edge, std::sin(angle) * 10.56f * edge})
 			    .SetDraw(
 			        [i](Actor& a, Renderer&)
 			        {
@@ -2702,13 +2735,14 @@ namespace
 		}
 		else
 		{
-			renderer->Begin(width, height, elapsed, Project({0, 0}));
-			tutorialScene.DrawWorld(*renderer);
 			const double time = firstLevel.World().seconds;
-			renderer->FinishWorld(
-			    postprocess,
-			    WorldDetails::WeatherVisual(
-			        WorldDetails::WeatherAt(WorldTravel::Region::Village, time), time));
+			renderer->Begin(width,
+			                height,
+			                elapsed,
+			                Project({0, 0}),
+			                WorldDetails::WeatherVisual(WorldTravel::Region::Village, time));
+			tutorialScene.DrawWorld(*renderer);
+			renderer->FinishWorld(postprocess);
 			tutorialScene.DrawUI(*renderer);
 		}
 		auto submitted = FrameClock::now();

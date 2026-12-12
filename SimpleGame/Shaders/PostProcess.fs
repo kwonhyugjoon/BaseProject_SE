@@ -11,28 +11,44 @@ float luminance(vec3 c)
 	return dot(c, vec3(0.299, 0.587, 0.114));
 }
 
+vec2 weatherRandom(vec2 p)
+{
+	vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.xx + q.yz) * q.zy);
+}
+
+float weatherNoise(vec2 p)
+{
+	vec2 cell = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(weatherRandom(cell).x, weatherRandom(cell + vec2(1, 0)).x, f.x),
+	           mix(weatherRandom(cell + vec2(0, 1)).x, weatherRandom(cell + 1.0).x, f.x),
+	           f.y);
+}
+
 vec3 applyWeather(vec3 color)
 {
 	float rain = u_Weather.x;
 	float fog = u_Weather.y;
 	float time = u_Weather.z;
 
+	vec2 screen = v_UV * vec2(u_Texel.y / u_Texel.x, 1.0);
+	float distance = smoothstep(0.05, 0.96, v_UV.y);
 	if (rain > 0.0)
 	{
-		vec2 grid = vec2(v_UV.x * 145.0 + v_UV.y * 20.0, v_UV.y * 11.0 + time * 2.0);
-		vec2 cell = floor(grid);
-		float random = fract(sin(dot(cell, vec2(17.13, 73.62))) * 5341.63);
-		vec2 local = fract(grid);
-		float streak = (1.0 - smoothstep(0.035, 0.14, abs(local.x - 0.45))) *
-		               smoothstep(0.35, 0.55, local.y) * (1.0 - smoothstep(0.7, 0.94, local.y));
-		color = mix(color, color * vec3(0.76, 0.83, 0.91), rain);
-		color += vec3(0.48, 0.64, 0.76) * (rain * streak * step(0.72, random) * 0.48);
+		float warmLight =
+		    smoothstep(0.48, 1.0, luminance(color)) * smoothstep(0.07, 0.38, color.r - color.b);
+		color = mix(color, color * vec3(0.81, 0.86, 0.92), rain * (1.0 - warmLight * 0.55));
+		color = mix(color, vec3(0.33, 0.42, 0.46), rain * (0.035 + distance * 0.13));
 	}
 	if (fog > 0.0)
 	{
-		float drift = sin(v_UV.x * 7.0 + v_UV.y * 9.0 + time * 0.3141593);
-		float haze = (0.20 + 0.29 * smoothstep(0.06, 0.96, v_UV.y)) + drift * 0.035;
-		color = mix(color, vec3(0.52, 0.63, 0.61), haze * fog);
+		float bank = weatherNoise(screen * vec2(2.6, 5.0) + vec2(time * 0.037, -time * 0.014));
+		float wisps = weatherNoise(screen * vec2(6.5, 10.0) - vec2(time * 0.064, 0.4));
+		float haze = (0.14 + distance * 0.33) * mix(0.58, 1.35, bank * 0.78 + wisps * 0.22);
+		color = mix(color, vec3(0.43, 0.53, 0.53), haze * fog);
 	}
 	return color;
 }

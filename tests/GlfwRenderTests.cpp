@@ -147,20 +147,39 @@ int main(int argc, char** argv)
 			                                    MiniMap(false);
 		                                    });
 		assert(!minimap.empty() && minimap.size() < 5000);
-		auto drawWeather = [&](WorldDetails::Weather weather, double seconds, bool post)
+		auto drawWeather = [&](double seconds, bool post)
 		{
-			r.Begin(width, height, 0, {0, 0});
+			r.Begin(width,
+			        height,
+			        0,
+			        {0, 0},
+			        WorldDetails::WeatherVisual(WorldTravel::Region::Village, seconds));
 			r.Rect(0, 0, static_cast<float>(width), static_cast<float>(height), {.3f, .4f, .2f, 1});
-			r.FinishWorld(post, WorldDetails::WeatherVisual(weather, seconds));
+			r.FinishWorld(post);
 			return Pixels();
 		};
-		const auto clear = drawWeather(WorldDetails::Weather::Clear, 0, false);
-		const auto rain = drawWeather(WorldDetails::Weather::Rain, 60, false);
-		const auto fog = drawWeather(WorldDetails::Weather::Fog, 115, false);
+		const auto clear = drawWeather(0, false);
+		const auto rain = drawWeather(60, false);
+		const auto fog = drawWeather(115, false);
 		assert(clear != rain && clear != fog && rain != fog);
-		assert(drawWeather(WorldDetails::Weather::Rain, 60.25, false) != rain);
-		assert(drawWeather(WorldDetails::Weather::Rain, 60, true) !=
-		       drawWeather(WorldDetails::Weather::Clear, 0, true));
+		assert(drawWeather(60, true) != drawWeather(0, true));
+		assert(drawWeather(55, false) == clear);
+		const auto startingRain = drawWeather(57, false);
+		assert(startingRain != rain && startingRain != clear);
+		const auto handoff = WorldDetails::WeatherVisual(WorldTravel::Region::Village, 107);
+		assert(handoff.rain == .5f && handoff.fog == .5f);
+		auto drawVillageRain = [&](double seconds)
+		{
+			r.Begin(width,
+			        height,
+			        0,
+			        Project({0, 0}),
+			        WorldDetails::WeatherVisual(WorldTravel::Region::Village, seconds));
+			tutorialScene.DrawWorld(r);
+			r.FinishWorld(false);
+			return Pixels();
+		};
+		assert(drawVillageRain(60) != drawVillageRain(60.25));
 		auto drawVillage = [&]()
 		{
 			r.Begin(width, height, 0, Project({0, 0}));

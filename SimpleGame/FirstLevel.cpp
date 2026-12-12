@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "FirstLevel.h"
+#include "RainVisual.h"
 #include "GameSave.h"
 #include "QuestJournal.h"
 #include "MonitorState.h"
@@ -27,6 +28,8 @@ namespace
 	constexpr int CoatDefense = 2;
 	constexpr int GearCosts[] = {3, 4};
 	constexpr float WatchInnerRange = 1.35f, WatchOuterRange = 4.2f;
+	constexpr int PondOffsets[][2] = {
+	    {-1, -1}, {0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}};
 	const wchar_t* const GearNames[] = {L"여행 검", L"보강 외투"};
 }
 
@@ -36,6 +39,28 @@ FirstLevel::FirstLevel(QuestJournal& journal)
       m_EnemyActors(m_Scene.World().AddChild("Enemies")),
       m_DropActors(m_Scene.World().AddChild("Drops")), m_Player(m_PlayerActor.Position())
 {
+	Actor& rain = m_Scene.World().AddChild("Rain");
+	rain.SetLayer(ActorLayer::Effect);
+	rain.SetDraw(
+	    [this](Actor&, Renderer& r)
+	    {
+		    RainVisual::Draw(
+		        r,
+		        m_Camera,
+		        m_Width,
+		        m_Height,
+		        [this](Point point, float z)
+		        {
+			        Point pixel = Project(point, m_Width, m_Height);
+			        pixel.y -= z * 23.f;
+			        return pixel;
+		        },
+		        [this](Point point)
+		        {
+			        const int cell = Cell(point);
+			        return RainVisual::Surface{0, cell >= 0 && m_Tiles[cell] == Tile::Water};
+		        });
+	    });
 	m_Scene.UI().AddChild("HUD").SetDraw(
 	    [this](Actor&, Renderer& renderer)
 	    {
@@ -2074,6 +2099,39 @@ void FirstLevel::ModelActor(Actor& actor, LevelModel model, int enemy)
 		        });
 }
 
+void FirstLevel::DrawPond(Renderer& r, int cell, Point center) const
+{
+	const Point middle = Project(center, m_Width, m_Height);
+	const unsigned int neighbors = m_PondNeighbors[cell];
+	const auto hasWater = [neighbors](int index)
+	{
+		return (neighbors >> index) & 1u;
+	};
+	constexpr float cornerDepth[] = {-.25f, .24f, .60f, .95f};
+	Point outline[8];
+	float depth[8];
+
+	for (int i = 0; i < 8; ++i)
+	{
+		const Point edge = {center.x + PondOffsets[i][0] * (TileSize * .5f),
+		                    center.y + PondOffsets[i][1] * (TileSize * .5f)};
+		outline[i] = Project(edge, m_Width, m_Height);
+		// The four cells at a corner contribute equally to the shared shoreline.
+		depth[i] = i % 2 == 0 ? cornerDepth[hasWater((i + 7) % 8) + hasWater(i) + hasWater(i + 1)]
+		           : hasWater(i) ? .95f
+		                         : .16f;
+	}
+
+	for (int i = 0; i < 8; ++i)
+	{
+		int next = (i + 1) % 8;
+		r.Polygon({middle, outline[i], outline[next]},
+		          {.20f, .38f, .34f, 1},
+		          Material::Pond,
+		          {{1, 0}, {depth[i], 0}, {depth[next], 0}});
+	}
+}
+
 void FirstLevel::BuildScene()
 {
 	m_StaticActors.ClearChildren();
@@ -2095,6 +2153,23 @@ void FirstLevel::BuildScene()
 	const bool paved = m_Region == Region::DwarfCity || m_Region == Region::TidalRuins ||
 	                   m_Region == Region::Confluence || m_Region == Region::Boundary;
 	const bool mine = m_Region == Region::DwarfMine;
+	for (int i = 0; i < Columns * Rows; ++i)
+	{
+		if (m_Tiles[i] != Tile::Water)
+			continue;
+
+		unsigned int neighbors = 0;
+		for (int j = 0; j < 8; ++j)
+		{
+			const int x = i % Columns + PondOffsets[j][0];
+			const int y = i / Columns + PondOffsets[j][1];
+			if (x >= 0 && x < Columns && y >= 0 && y < Rows &&
+			    m_Tiles[y * Columns + x] == Tile::Water)
+				neighbors |= 1u << j;
+		}
+		m_PondNeighbors[i] = static_cast<uint8_t>(neighbors);
+	}
+
 	if (!paved && !mine)
 		for (int y = 0; y <= Rows; ++y)
 			for (int x = 0; x <= Columns; ++x)
@@ -2138,12 +2213,7 @@ void FirstLevel::BuildScene()
 						                                         project({p.x + 1, p.y - 1}),
 						                                         project({p.x + 1, p.y + 1}),
 						                                         project({p.x - 1, p.y + 1})};
-						    if (m_Tiles[i] == Tile::Water)
-							    r.Polygon(quad,
-							              {.19f, .42f, .39f, 1},
-							              Material::Pond,
-							              {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}});
-						    else if (paved || mine)
+						    if (paved || mine)
 							    r.Polygon(quad, terrainColor, Material::Stone);
 						    else
 						    {
@@ -2160,6 +2230,8 @@ void FirstLevel::BuildScene()
 							    else
 								    r.Polygon(quad, terrainColor, Material::Grass);
 						    }
+						    if (m_Tiles[i] == Tile::Water)
+							    DrawPond(r, i, p);
 					    }
 			    });
 			for (int y = cy; y < cy + 8 && y < Rows; ++y)
@@ -2313,11 +2385,13 @@ void FirstLevel::Draw(Renderer& r, int width, int height, bool postprocess, bool
 		chunk->SetVisible(center.x >= -450 && center.x <= width + 450 && center.y >= -250 &&
 		                  center.y <= height + 250);
 	}
-	r.Begin(width, height, m_Time, Project({0, 0}, width, height));
+	r.Begin(width,
+	        height,
+	        m_Time,
+	        Project({0, 0}, width, height),
+	        WorldDetails::WeatherVisual(m_Region, m_World.seconds));
 	m_Scene.DrawWorld(r);
-	r.FinishWorld(postprocess,
-	              WorldDetails::WeatherVisual(WorldDetails::WeatherAt(m_Region, m_World.seconds),
-	                                          m_World.seconds));
+	r.FinishWorld(postprocess);
 	m_Scene.DrawUI(r);
 }
 

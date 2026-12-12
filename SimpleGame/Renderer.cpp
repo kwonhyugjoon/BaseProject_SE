@@ -116,6 +116,7 @@ Renderer::Renderer(int width, int height) : m_Width(width), m_Height(height)
 	m_Viewport = glGetUniformLocation(m_Program, "u_Viewport");
 	m_Time = glGetUniformLocation(m_Program, "u_Time");
 	m_Origin = glGetUniformLocation(m_Program, "u_Origin");
+	m_Rain = glGetUniformLocation(m_Program, "u_Rain");
 	glUseProgram(m_Program);
 	glUniform1i(glGetUniformLocation(m_Program, "u_Atlas"), 1);
 	glUniform1i(glGetUniformLocation(m_Program, "u_Font"), 2);
@@ -213,7 +214,7 @@ void Renderer::ResizeTargets()
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
-void Renderer::Begin(int width, int height, float time, Point worldOrigin)
+void Renderer::Begin(int width, int height, float time, Point worldOrigin, SceneWeather weather)
 {
 	m_DrawOffset = {0, 0};
 	if (width != m_Width || height != m_Height)
@@ -223,6 +224,7 @@ void Renderer::Begin(int width, int height, float time, Point worldOrigin)
 		ResizeTargets();
 	}
 	m_Elapsed = time;
+	m_Weather = weather;
 	m_WorldOrigin = worldOrigin;
 	m_Vertices.clear();
 	glBindFramebuffer(GL_FRAMEBUFFER, m_TargetsReady ? m_Framebuffer : 0);
@@ -374,6 +376,7 @@ void Renderer::Flush()
 	glUseProgram(m_Program);
 	glUniform2f(m_Viewport, (float)m_Width, (float)m_Height);
 	glUniform1f(m_Time, m_Elapsed);
+	glUniform1f(m_Rain, m_Weather.rain);
 	glUniform2f(m_Origin, m_WorldOrigin.x, m_WorldOrigin.y);
 	glActiveTexture(GL_TEXTURE1);
 	glBindTexture(GL_TEXTURE_2D, m_Atlas);
@@ -389,7 +392,7 @@ void Renderer::Flush()
 	m_Vertices.clear();
 }
 
-void Renderer::FinishWorld(bool postprocess, SceneWeather weather)
+void Renderer::FinishWorld(bool postprocess)
 {
 	Flush();
 
@@ -406,7 +409,7 @@ void Renderer::FinishWorld(bool postprocess, SceneWeather weather)
 	glUniform1i(m_PostScene, 0);
 	glUniform2f(m_PostTexel, 1.f / m_Width, 1.f / m_Height);
 	glUniform1i(m_PostEnabled, postprocess ? 1 : 0);
-	glUniform3f(m_PostWeather, weather.rain, weather.fog, weather.time);
+	glUniform3f(m_PostWeather, m_Weather.rain, m_Weather.fog, m_Weather.time);
 	glBindVertexArray(m_Array);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
 	glBindVertexArray(0);

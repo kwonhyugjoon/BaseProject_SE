@@ -169,6 +169,7 @@
     <ClInclude Include="AssetCache.h" />
     <ClInclude Include="GameSave.h" />
     <ClInclude Include="WorldDetails.h" />
+    <ClInclude Include="RainVisual.h" />
     <ClInclude Include="LevelModels.h" />
     <ClInclude Include="FirstLevel.h" />
     <ClInclude Include="WorldTravel.h" />

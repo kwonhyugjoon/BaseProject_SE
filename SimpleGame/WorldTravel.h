@@ -165,15 +165,29 @@ namespace WorldTravel
 		           {p.x + 47, p.y}},
 		          {.35f, .38f, .34f, 1},
 		          Material::Stone);
-		r.Polygon({{p.x - 24, p.y},
-		           {p.x - 24, p.y - 53},
-		           {p.x - 12, p.y - 68},
-		           {p.x + 14, p.y - 68},
-		           {p.x + 28, p.y - 52},
-		           {p.x + 28, p.y}},
-		          daylight ? Color{.65f, .78f, .49f, 1} : Color{.025f, .04f, .045f, 1});
-		r.Rect(p.x - 5, p.y - 83, 10, 10, {.60f, 1.05f, .95f, 1});
+		r.Polygon({{p.x - 27, p.y},
+		           {p.x - 27, p.y - 54},
+		           {p.x - 14, p.y - 72},
+		           {p.x + 16, p.y - 72},
+		           {p.x + 31, p.y - 53},
+		           {p.x + 31, p.y}},
+		          {.45f, .45f, .38f, 1},
+		          Material::Stone);
+		r.Polygon({{p.x - 22, p.y},
+		           {p.x - 22, p.y - 51},
+		           {p.x - 11, p.y - 66},
+		           {p.x + 13, p.y - 66},
+		           {p.x + 25, p.y - 50},
+		           {p.x + 25, p.y}},
+		          daylight ? Color{.27f, .28f, .21f, 1} : Color{.062f, .10f, .11f, 1},
+		          Material::GateDepth,
+		          {{-1, 0}, {-1, .76f}, {-.52f, 1}, {.52f, 1}, {1, .76f}, {1, 0}});
+		r.SoftEllipse(p.x + 1, p.y - 79, 17, 12, {.37f, .81f, .69f, .28f});
+		r.Polygon(
+		    {{p.x + 1, p.y - 86}, {p.x + 7, p.y - 79}, {p.x + 1, p.y - 74}, {p.x - 5, p.y - 79}},
+		    {.48f, .82f, .68f, 1});
 		r.Rect(p.x - 59, p.y - 31, 4, 34, {.34f, .24f, .14f, 1});
+		r.SoftEllipse(p.x - 55, p.y - 36, 21, 25, {1.42f, .55f, .15f, .24f});
 		r.Polygon({{p.x - 65, p.y - 54},
 		           {p.x - 48, p.y - 54},
 		           {p.x - 50, p.y - 25},

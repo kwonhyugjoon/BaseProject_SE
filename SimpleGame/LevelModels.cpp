@@ -9,6 +9,8 @@ namespace
 {
 	static_assert(sizeof(ModelVertex) == 9 * sizeof(float),
 	              "Update the model cache format when vertex layout changes.");
+	constexpr wchar_t CacheName[] = L"level-models-v6.mesh";
+	constexpr uint32_t CacheVersion = 6;
 
 	void Polygon(std::vector<ModelVertex>& model,
 	             const std::vector<Point>& points,
@@ -56,7 +58,7 @@ void LevelModels::Load()
 	if (!m_Models[0].empty())
 		return;
 	std::vector<unsigned char> data;
-	bool valid = LoadAssetCache(L"level-models-v5.mesh", 5, 4 * 1024 * 1024, data);
+	bool valid = LoadAssetCache(CacheName, CacheVersion, 4 * 1024 * 1024, data);
 	size_t offset = 0;
 	for (auto& model : m_Models)
 	{
@@ -90,7 +92,8 @@ void LevelModels::Load()
 			                    vertex.v})
 				if (!std::isfinite(value) || std::abs(value) > 512)
 					valid = false;
-			if (vertex.material > -1 || vertex.material < -12 ||
+			if (vertex.material > -1 ||
+			    vertex.material < -static_cast<float>(Material::Boulder) - 1 ||
 			    vertex.material != std::floor(vertex.material))
 				valid = false;
 		}
@@ -118,8 +121,18 @@ void LevelModels::Load()
 	auto& rock = m_Models[1];
 	Polygon(rock,
 	        {{-28, -5}, {-20, -28}, {9, -36}, {29, -17}, {24, 3}, {0, 10}},
-	        {.32f, .36f, .33f, 1});
-	Polygon(rock, {{-20, -28}, {9, -36}, {18, -21}, {-3, -10}, {-28, -5}}, {.49f, .51f, .43f, 1});
+	        {.32f, .35f, .34f, 1},
+	        Material::Boulder);
+	Polygon(rock,
+	        {{-20, -28}, {9, -36}, {18, -21}, {3, -13}, {-14, -14}, {-28, -5}},
+	        {.51f, .53f, .48f, 1},
+	        Material::Boulder);
+	Polygon(
+	    rock, {{-28, -5}, {-14, -14}, {3, -13}, {0, 10}}, {.38f, .40f, .38f, 1}, Material::Boulder);
+	Polygon(rock,
+	        {{3, -13}, {18, -21}, {29, -17}, {24, 3}, {0, 10}},
+	        {.27f, .31f, .31f, 1},
+	        Material::Boulder);
 	auto& slime = m_Models[2];
 	Oval(slime, 0, -12, 22, 15, {.22f, .49f, .31f, 1});
 	Oval(slime, -4, -20, 14, 13, {.39f, .66f, .38f, 1});
@@ -432,6 +445,6 @@ void LevelModels::Load()
 		std::memcpy(data.data() + start, &count, sizeof(count));
 		std::memcpy(data.data() + start + sizeof(count), model.data(), count * sizeof(ModelVertex));
 	}
-	SaveAssetCache(L"level-models-v5.mesh", 5, data);
+	SaveAssetCache(CacheName, CacheVersion, data);
 	std::cout << "Level models generated and cache save attempted.\n";
 }

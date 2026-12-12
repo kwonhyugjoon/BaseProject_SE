@@ -32,7 +32,10 @@ enum class Material
 	Pond,
 	Font,
 	Trail,
-	MeadowTrail
+	MeadowTrail,
+	Smoke,
+	GateDepth,
+	Boulder
 };
 
 struct ModelVertex
@@ -56,8 +59,13 @@ class Renderer
 		return m_Initialized;
 	}
 
-	void Begin(int width, int height, float time, Point worldOrigin);
-	void FinishWorld(bool postprocess, SceneWeather weather = {});
+	void Begin(int width, int height, float time, Point worldOrigin, SceneWeather weather = {});
+	void FinishWorld(bool postprocess);
+
+	const SceneWeather& Weather() const
+	{
+		return m_Weather;
+	}
 
 	void SetOutputOrigin(int x, int y)
 	{
@@ -95,11 +103,12 @@ class Renderer
 	    const Point* points, size_t count, Color color, Material material, const Point* uv);
 	GLuint m_Program = 0, m_Post = 0, m_Buffer = 0, m_Array = 0, m_Atlas = 0;
 	GLuint m_Framebuffer = 0, m_Scene = 0;
-	GLint m_Viewport = -1, m_Time = -1, m_Origin = -1, m_PostScene = -1, m_PostTexel = -1,
-	      m_PostEnabled = -1, m_PostWeather = -1;
+	GLint m_Viewport = -1, m_Time = -1, m_Origin = -1, m_Rain = -1, m_PostScene = -1,
+	      m_PostTexel = -1, m_PostEnabled = -1, m_PostWeather = -1;
 	int m_Width, m_Height;
 	int m_OutputX = 0, m_OutputY = 0;
 	float m_Elapsed = 0;
+	SceneWeather m_Weather;
 	Point m_WorldOrigin = {0, 0};
 	Point m_DrawOffset = {0, 0};
 	bool m_Initialized = false, m_TargetsReady = false;

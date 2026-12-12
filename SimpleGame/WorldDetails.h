@@ -16,6 +16,16 @@ namespace WorldDetails
 		Sheltered
 	};
 
+	constexpr float RainStart = 55, FogStart = 105, ClearStart = 145;
+
+	inline float WeatherPhase(Region region, double seconds)
+	{
+		const double offset = region == Region::MistShore   ? 110
+		                      : region == Region::Highlands ? 40
+		                                                    : 0;
+		return static_cast<float>(std::fmod(seconds + offset, 180.0));
+	}
+
 	inline Weather WeatherAt(Region region, double seconds)
 	{
 		switch (region)
@@ -35,14 +45,10 @@ namespace WorldDetails
 			return Weather::Sheltered;
 		}
 
-		const float phase =
-		    static_cast<float>(std::fmod(seconds + (region == Region::MistShore   ? 110
-		                                            : region == Region::Highlands ? 40
-		                                                                          : 0),
-		                                 180));
-		if (phase >= 55 && phase < 105)
+		const float phase = WeatherPhase(region, seconds);
+		if (phase >= RainStart && phase < FogStart)
 			return Weather::Rain;
-		if (phase >= 105 && phase < 145)
+		if (phase >= FogStart && phase < ClearStart)
 			return Weather::Fog;
 		return Weather::Clear;
 	}
@@ -62,11 +68,21 @@ namespace WorldDetails
 		}
 	}
 
-	inline SceneWeather WeatherVisual(Weather weather, double seconds)
+	inline SceneWeather WeatherVisual(Region region, double seconds)
 	{
-		return {weather == Weather::Rain ? 1.f : 0.f,
-		        weather == Weather::Fog ? 1.f : 0.f,
-		        static_cast<float>(std::fmod(seconds, 120.0))};
+		if (WeatherAt(region, seconds) == Weather::Sheltered)
+			return {};
+
+		const float phase = WeatherPhase(region, seconds);
+		auto intensity = [phase](float start, float end)
+		{
+			constexpr float FadeSeconds = 4.f;
+			return std::clamp((phase - start) / FadeSeconds, 0.f, 1.f) *
+			       std::clamp((end + FadeSeconds - phase) / FadeSeconds, 0.f, 1.f);
+		};
+		return {intensity(RainStart, FogStart),
+		        intensity(FogStart, ClearStart),
+		        static_cast<float>(std::fmod(seconds, 2880.0))};
 	}
 
 	struct Market
