@@ -98,6 +98,14 @@ std::string SerializeMonitorSnapshot(const MonitorSnapshot& snapshot)
 		OptionalString(out, village.disposition);
 		out << ",\"lakeChoice\":";
 		OptionalString(out, village.lakeChoice);
+		out << ",\"weather\":";
+		OptionalString(out, village.weather);
+		out << ",\"market\":";
+		if (village.mealPrice > 0)
+			out << "{\"meals\":" << village.meals << ",\"funds\":" << village.funds
+			    << ",\"mealPrice\":" << village.mealPrice << '}';
+		else
+			out << "null";
 		out << ",\"rumors\":";
 		if (!village.rumorsImplemented)
 			out << "null";

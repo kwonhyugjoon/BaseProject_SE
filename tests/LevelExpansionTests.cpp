@@ -48,22 +48,23 @@ int main()
 	}
 	Actor* enemies = level.Scene().World().Find("Enemies");
 	std::set<std::string> selected;
-	std::vector<Actor*> targets;
+	std::vector<std::string> targets;
 	for (const auto& actor : enemies->Children())
 	{
 		std::string type = actor->Name().substr(0, actor->Name().find('/'));
 		if (selected.insert(type).second)
 		{
 			actor->SetWorldPosition({WorldTravel::NearGate.x + .8f, WorldTravel::NearGate.y + .8f});
-			targets.push_back(actor.get());
+			targets.push_back(actor->Name());
 		}
 	}
 	bool keys[256] = {};
+	level.World().Advance(55.f);
 	keys[' '] = true;
 	for (int i = 0; i < 100; ++i)
 		level.Update(1.f / 60, keys);
-	for (Actor* actor : targets)
-		assert(!actor->IsVisible());
+	for (const auto& name : targets)
+		assert(!enemies->Find(name)->IsVisible());
 	level.CaptureMonitorState(snapshot);
 	int dead = 0;
 	for (const auto& count : snapshot.mobs)
@@ -74,12 +75,24 @@ int main()
 	level.Key('e');
 	assert(drops->Children().empty());
 	keys[' '] = false;
+	level.Begin(930, false, WorldTravel::Region::Basin, WorldTravel::Region::Passage);
 	for (int i = 0; i < 60; ++i)
 		level.Update(.25f, keys);
-	for (Actor* actor : targets)
-		assert(actor->IsVisible());
+	level.Begin(930, false);
+	enemies = level.Scene().World().Find("Enemies");
+	for (const auto& name : targets)
+		assert(!enemies->Find(name)->IsVisible());
+	for (int i = 0; i < 4; ++i)
+		level.Update(.25f, keys);
+	for (const auto& name : targets)
+		assert(enemies->Find(name)->IsVisible() == (name.find("Wolf/") == 0));
+	for (int i = 0; i < 80; ++i)
+		level.Update(.25f, keys);
+	for (const auto& name : targets)
+		assert(enemies->Find(name)->IsVisible());
 	level.CaptureMonitorState(snapshot);
 	for (const auto& count : snapshot.mobs)
 		assert(count.alive == count.total);
+	assert(level.World().respawns.empty());
 	puts("Trade-road kills, themed loot pickup and respawn passed without an OpenGL window.");
 }

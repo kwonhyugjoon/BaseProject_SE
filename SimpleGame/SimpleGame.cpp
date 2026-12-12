@@ -116,6 +116,8 @@ namespace
 	int width = ViewWidth * DefaultViewUnits, height = ViewHeight * DefaultViewUnits;
 	int outputX = 0, outputY = 0;
 	bool keys[256] = {}, showMap = false, paused = false;
+	bool marketOpen = false;
+	std::wstring marketNotice;
 	float elapsed = 0, completedAt = 0;
 	using FrameClock = std::chrono::steady_clock;
 	FrameClock::time_point lastFrame;
@@ -372,6 +374,8 @@ namespace
 	std::vector<Actor*> ruinActors;
 	Actor* lakeActor = nullptr;
 	Actor* dungeonGate = nullptr;
+	Actor* marketStall = nullptr;
+	constexpr int MarketInteraction = PersonCount + 4;
 	WorldTravel::ReturnTrail forestTrail;
 	std::wstring travelNotice;
 	float travelNoticeTime = 0;
@@ -608,6 +612,19 @@ namespace
 		village.id = "reedmere";
 		village.name = "갈대여울과 주변";
 		village.population = PersonCount;
+		const auto& world = firstLevel.World();
+		const auto& market = world.market;
+		const auto weather = WorldDetails::WeatherAt(WorldTravel::Region::Village, world.seconds);
+		village.weather = MonitorUtf8(WorldDetails::WeatherName(weather));
+		village.meals = market.meals;
+		village.funds = market.funds;
+		village.mealPrice = market.MealPrice();
+		village.mood = market.meals <= 3 ? "보급 부족" : market.meals >= 9 ? "보급 넉넉" : "평온";
+		village.rumorsImplemented = true;
+		if (market.meals <= 3)
+			village.rumors.push_back("장터에 남은 식사가 적습니다.");
+		if (weather == WorldDetails::Weather::Rain)
+			village.rumors.push_back("빗길에 보급 수레가 늦을 수 있습니다.");
 		village.lakeChoice = choice == 1 ? "listen" : choice == 2 ? "close" : "";
 		snapshot.villages.push_back(std::move(village));
 		const char* routines[] = {
@@ -678,6 +695,8 @@ namespace
 				result = PersonCount + i;
 			}
 		}
+		if (marketStall && Distance(player, marketStall->WorldPosition()) < best)
+			result = MarketInteraction;
 		return result;
 	}
 
@@ -687,6 +706,13 @@ namespace
 
 		if (id < 0)
 			return;
+		if (id == MarketInteraction)
+		{
+			marketOpen = true;
+			marketNotice.clear();
+			ClearGameplayInput();
+			return;
+		}
 		if (id == PersonCount + 3)
 		{
 			EnterRegion(FirstLevel::Region::Passage);
@@ -1079,7 +1105,10 @@ namespace
 			else
 			{
 				if (person.routine == PersonRoutine::Work && person.supplies > 0)
+				{
 					--person.supplies;
+					firstLevel.World().market.Restock();
+				}
 				person.phase = PersonPhase::Returning;
 				person.waypoint = person.path.size() - 2;
 			}
@@ -1981,7 +2010,7 @@ namespace
 
 	void UpdatePlayer(float dt)
 	{
-		if (dialogue.empty() && !choosing && !showMap)
+		if (dialogue.empty() && !choosing && !showMap && !marketOpen)
 		{
 			float sx = (keys['d'] ? 1.f : 0) - (keys['a'] ? 1.f : 0),
 			      sy = (keys['s'] ? 1.f : 0) - (keys['w'] ? 1.f : 0);
@@ -2115,6 +2144,33 @@ namespace
 		    });
 		const Point returnPath[] = {VillagePoint({20, 45}), VillagePoint({45, 43})};
 		path(returnPath, 2, 1.6f);
+		marketStall = &decorationActors.AddChild("MarketStall", VillagePoint({25, 46}));
+		marketStall->SetDraw(
+		    [](Actor& actor, Renderer& r)
+		    {
+			    const Point p = actor.WorldPosition();
+			    if (!Visible(p))
+				    return;
+
+			    Box(p, 1.5f, .9f, .7f, {.59f, .36f, .22f, 1}, Material::Wood);
+			    Box({p.x - .62f, p.y - .28f},
+			        .12f,
+			        .12f,
+			        1.55f,
+			        {.52f, .33f, .18f, 1},
+			        Material::Wood);
+			    Box({p.x + .62f, p.y - .28f},
+			        .12f,
+			        .12f,
+			        1.55f,
+			        {.52f, .33f, .18f, 1},
+			        Material::Wood);
+			    r.Polygon({Project({p.x - .83f, p.y - .48f}, 1.58f),
+			               Project({p.x + .83f, p.y - .48f}, 1.58f),
+			               Project({p.x + .83f, p.y + .52f}, 1.22f),
+			               Project({p.x - .83f, p.y + .52f}, 1.22f)},
+			              {.75f, .31f, .19f, 1});
+		    });
 		PlacedActor(groundActors, VillagePoint({20, 49}))
 		    .SetDraw(
 		        [](Actor& a, Renderer&)
@@ -2435,6 +2491,15 @@ namespace
 			renderer->Ellipse(left + Target().x * scale, top + Target().y * scale, 5, 5, Gold);
 		Point gate = dungeonGate ? dungeonGate->WorldPosition() : WorldTravel::VillageGate;
 		renderer->Rect(left + gate.x * scale - 4, top + gate.y * scale - 4, 8, 8, Teal);
+		if (marketStall)
+		{
+			const Point stall = marketStall->WorldPosition();
+			const float x = left + stall.x * scale, y = top + stall.y * scale;
+			const Color marker = {.95f, .48f, .29f, 1};
+			renderer->Rect(x - 3, y - 3, 6, 6, marker);
+			if (expanded)
+				renderer->Text(x + 8, y - 13, L"장터", marker);
+		}
 		renderer->Ellipse(left + player.x * scale, top + player.y * scale, 4, 4, Cream);
 		renderer->Text(left,
 		               top - 26,
@@ -2492,6 +2557,9 @@ namespace
 		MiniMap(false);
 		renderer->Text(
 		    width - 210.f, 116, postprocess ? L"[P] 후처리 켜짐" : L"[P] 후처리 꺼짐", Teal);
+		const auto& world = firstLevel.World();
+		const auto weather = WorldDetails::WeatherAt(WorldTravel::Region::Village, world.seconds);
+		renderer->Text(width - 330.f, 116, WorldDetails::WeatherName(weather), Gold);
 		renderer->Rect(22, height - 54.f, width - 44.f, 34, Panel);
 		renderer->Text(
 		    38,
@@ -2500,13 +2568,14 @@ namespace
 		    Cream);
 		int nearbyId = Nearby();
 
-		if (nearbyId >= 0 && dialogue.empty() && !choosing && !paused && !showMap)
+		if (nearbyId >= 0 && dialogue.empty() && !choosing && !paused && !showMap && !marketOpen)
 		{
-			std::wstring name = nearbyId < PersonCount        ? people[nearbyId].name
-			                    : nearbyId == PersonCount     ? L"오래된 표석"
-			                    : nearbyId == PersonCount + 1 ? L"지도 조각"
-			                    : nearbyId == PersonCount + 2 ? L"호숫가의 제단"
-			                                                  : L"옛 교역로로 들어가기";
+			std::wstring name = nearbyId < PersonCount          ? people[nearbyId].name
+			                    : nearbyId == PersonCount       ? L"오래된 표석"
+			                    : nearbyId == PersonCount + 1   ? L"지도 조각"
+			                    : nearbyId == PersonCount + 2   ? L"호숫가의 제단"
+			                    : nearbyId == MarketInteraction ? L"갈대여울 장터"
+			                                                    : L"옛 교역로로 들어가기";
 			renderer->Rect(width * .5f - 180, height - 105.f, 360, 38, Panel);
 			renderer->Text(width * .5f - 160, height - 99.f, L"[E] " + name, Gold);
 		}
@@ -2554,6 +2623,34 @@ namespace
 		if (showMap)
 			MiniMap(true);
 
+		if (marketOpen)
+		{
+			const float left = width * .5f - 265, top = height * .5f - 102;
+			const auto& market = world.market;
+			const auto progress = firstLevel.CaptureProgress();
+			renderer->Rect(left, top, 530, 204, Panel);
+			renderer->Text(left + 18, top + 12, L"갈대여울 장터   [E / Esc] 닫기", Gold);
+			renderer->Text(left + 18,
+			               top + 45,
+			               L"동전 " + std::to_wstring(progress.coins) + L" · 탐험 결정 " +
+			                   std::to_wstring(progress.shards) + L" · 마을 금고 " +
+			                   std::to_wstring(market.funds),
+			               Cream);
+			renderer->Text(left + 18,
+			               top + 77,
+			               L"[1] 식사 " + std::to_wstring(market.MealPrice()) + L"닢 · 재고 " +
+			                   std::to_wstring(market.meals) + L" · 최대 체력의 25% 회복",
+			               Cream);
+			renderer->Text(left + 18,
+			               top + 109,
+			               L"[2] 탐험 결정 1개 팔기 · 동전 " +
+			                   std::to_wstring(WorldDetails::Market::ShardPrice) + L"닢",
+			               Cream);
+			if (weather == WorldDetails::Weather::Rain)
+				renderer->Text(left + 18, top + 140, L"빗길에 보급 수레가 늦습니다.", Teal);
+			renderer->Text(left + 18, top + 171, marketNotice, Teal);
+		}
+
 		questJournal.Draw(*renderer, width, height, WorldTravel::Region::Village);
 		renderer->Flush();
 	}
@@ -2598,7 +2695,11 @@ namespace
 		{
 			renderer->Begin(width, height, elapsed, Project({0, 0}));
 			tutorialScene.DrawWorld(*renderer);
-			renderer->FinishWorld(postprocess);
+			const double time = firstLevel.World().seconds;
+			renderer->FinishWorld(
+			    postprocess,
+			    WorldDetails::WeatherVisual(
+			        WorldDetails::WeatherAt(WorldTravel::Region::Village, time), time));
 			tutorialScene.DrawUI(*renderer);
 		}
 		auto submitted = FrameClock::now();
@@ -2655,6 +2756,8 @@ namespace
 		paused = false;
 		pauseNotice.clear();
 		showMap = false;
+		marketOpen = false;
+		marketNotice.clear();
 		choosing = false;
 		walking = false;
 		dialogue.clear();
@@ -2704,7 +2807,10 @@ namespace
 		        completedAt,
 		        regionSeeds,
 		        firstLevel.CaptureProgress(),
-		        questJournal};
+		        questJournal,
+		        firstLevel.World(),
+		        inFirstLevel ? firstLevel.CaptureGroundLoot()
+		                     : std::vector<GameSave::GroundLoot>{}};
 	}
 
 	void RestoreGame(const GameSave::State& state)
@@ -2712,6 +2818,7 @@ namespace
 		Reset(false);
 		questJournal = state.journal;
 		regionSeeds = state.seeds;
+		firstLevel.World() = state.world;
 		elapsed = state.elapsed;
 		completedAt = state.completedAt;
 		inFirstLevel = state.region != WorldTravel::Region::Village;
@@ -2723,6 +2830,7 @@ namespace
 			                 state.region,
 			                 WorldTravel::Region::None);
 			exactPosition = firstLevel.RestorePosition(state.position);
+			firstLevel.RestoreGroundLoot(state.groundLoot);
 		}
 		else
 		{
@@ -2778,6 +2886,26 @@ namespace
 		{
 			questJournal.HandleKey(key);
 			ClearGameplayInput();
+			return;
+		}
+		if (marketOpen)
+		{
+			const auto& market = firstLevel.World().market;
+			const auto progress = firstLevel.CaptureProgress();
+			if (key == 'e' || key == 27)
+				marketOpen = false;
+			else if (key == '1')
+				marketNotice = firstLevel.BuyVillageMeal() ? L"식사를 하고 체력을 회복했습니다."
+				               : market.meals == 0         ? L"식사가 품절됐습니다."
+				               : progress.coins < market.MealPrice() ? L"동전이 부족합니다."
+				                                                     : L"이미 체력이 가득합니다.";
+			else if (key == '2')
+				marketNotice =
+				    firstLevel.SellVillageShard()
+				        ? (progress.revivalDebt > 0 ? L"판매액에서 부활 빚을 먼저 갚았습니다."
+				                                    : L"탐험 결정을 팔았습니다.")
+				    : progress.shards == 0 ? L"팔 수 있는 탐험 결정이 없습니다."
+				                           : L"마을 금고에 동전이 부족합니다.";
 			return;
 		}
 		if (key == 27)
@@ -2943,6 +3071,7 @@ namespace
 			float dt = std::min(remaining, 1.f / 120.f);
 			remaining -= dt;
 
+			firstLevel.World().Advance(dt);
 			tutorialScene.Update(dt);
 
 			camera = player;

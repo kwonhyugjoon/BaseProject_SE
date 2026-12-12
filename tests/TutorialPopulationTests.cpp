@@ -13,7 +13,14 @@ int main()
 	Reset();
 	MonitorSnapshot snapshot = CaptureMonitorState();
 	assert(snapshot.npcs.size() == 45 && snapshot.villages.size() == 5);
-	assert(snapshot.villages[0].population == 38 && snapshot.villages[0].mood.empty());
+	assert(snapshot.villages[0].population == 38 && !snapshot.villages[0].mood.empty());
+	assert(snapshot.villages[0].meals == 6 && snapshot.villages[0].funds == 18 &&
+	       snapshot.villages[0].mealPrice == 5);
+	assert(!snapshot.villages[0].weather.empty() && snapshot.villages[1].mealPrice == 0);
+	const auto json = SerializeMonitorSnapshot(snapshot);
+	assert(json.find("\"market\":{\"meals\":6,\"funds\":18,\"mealPrice\":5}") !=
+	           std::string::npos &&
+	       json.find("\"market\":null") != std::string::npos);
 	assert(snapshot.villages[1].population == 3 && snapshot.npcs[38].state == "inactive_area");
 	assert(!snapshot.huntingLoaded && snapshot.npcs[0].state == "waiting");
 	dialogue.clear();
@@ -64,6 +71,7 @@ int main()
 	Reset(false);
 	player = people[1].home;
 	Person& worker = people[3];
+	worker.supplies = 1;
 	bool worked = false, returned = false;
 	for (int step = 0; step < 1800 && !returned; ++step)
 	{
@@ -77,6 +85,7 @@ int main()
 		returned = worked && worker.phase == PersonPhase::Rest;
 	}
 	assert(worked && returned && Distance(worker.p, worker.home) < .1f);
+	assert(worker.supplies == 0 && firstLevel.World().market.meals == 7);
 
 	Reset(false);
 	regionSeeds[static_cast<size_t>(WorldTravel::Region::Passage)] = 42;

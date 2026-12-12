@@ -48,6 +48,9 @@
     <ClInclude Include="GameSave.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClInclude Include="WorldDetails.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClInclude Include="LevelModels.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>

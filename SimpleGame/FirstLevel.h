@@ -2,7 +2,7 @@
 #include "LevelModels.h"
 #include "GameInput.h"
 #include "SceneGraph.h"
-#include "WorldTravel.h"
+#include "WorldDetails.h"
 #include <array>
 #include <cstdint>
 #include <string>
@@ -13,6 +13,7 @@ class QuestJournal;
 namespace GameSave
 {
 	struct Progress;
+	struct GroundLoot;
 }
 
 class FirstLevel
@@ -41,7 +42,21 @@ class FirstLevel
 	Point PlayerPosition() const;
 	GameSave::Progress CaptureProgress() const;
 	void RestoreProgress(const GameSave::Progress& progress);
+	std::vector<GameSave::GroundLoot> CaptureGroundLoot() const;
+	void RestoreGroundLoot(const std::vector<GameSave::GroundLoot>& loot);
 	bool RestorePosition(Point position);
+	bool BuyVillageMeal();
+	bool SellVillageShard();
+
+	WorldDetails::State& World()
+	{
+		return m_World;
+	}
+
+	const WorldDetails::State& World() const
+	{
+		return m_World;
+	}
 
 	bool CanOpenJournal() const
 	{
@@ -119,7 +134,8 @@ class FirstLevel
 		int facing = 1;
 		bool moving = false;
 		int hp = 24;
-		float cooldown = 1, windup = 0, respawn = 0, flash = 0;
+		float cooldown = 1, windup = 0, flash = 0;
+		double respawn = 0;
 
 		Enemy(Actor& node, Point origin, EnemyKind type)
 		    : actor(node), position(node.Position()), home(origin), kind(type), hp(Stats(type).hp)
@@ -191,6 +207,7 @@ class FirstLevel
 	float m_TrialWindup = 0;
 	Point m_TrialTarget = {};
 	Region m_Region = Region::Passage;
+	WorldDetails::State m_World;
 	Exit m_RequestedExit = Exit::None;
 	WorldTravel::ReturnTrail m_ReturnTrail;
 	bool m_ReturnedFromEdge = false;
@@ -247,6 +264,8 @@ class FirstLevel
 	void ModelActor(Actor& actor, LevelModel model, int enemy = -1);
 	void DrawHud(Renderer& renderer, int width, int height, bool paused);
 	void Attack();
+	void AddDrop(const GameSave::GroundLoot& loot, const std::string& name);
+	int EarnCoins(int coins);
 	void Pickup();
 	void UseGear(size_t slot);
 	void Recover();

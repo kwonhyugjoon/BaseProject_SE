@@ -1,5 +1,6 @@
 #pragma once
 #include "QuestJournal.h"
+#include "WorldDetails.h"
 #include <filesystem>
 #include <cstdint>
 
@@ -15,6 +16,14 @@ namespace GameSave
 		std::array<int, 2> gear = {};
 	};
 
+	inline constexpr size_t MaximumGroundLoot = 256;
+
+	struct GroundLoot
+	{
+		Point position;
+		int coins, shards, material;
+	};
+
 	struct State
 	{
 		Region region = Region::Village;
@@ -23,6 +32,8 @@ namespace GameSave
 		RegionSeeds seeds = {};
 		Progress progress;
 		QuestJournal journal;
+		WorldDetails::State world;
+		std::vector<GroundLoot> groundLoot;
 	};
 
 	enum class LoadResult

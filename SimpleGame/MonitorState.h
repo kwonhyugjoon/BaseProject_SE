@@ -20,6 +20,8 @@ struct MonitorVillage
 	bool rumorsImplemented = false;
 	std::vector<std::string> rumors;
 	std::string lakeChoice;
+	std::string weather;
+	int meals = 0, funds = 0, mealPrice = 0;
 };
 
 struct MonitorMobCount

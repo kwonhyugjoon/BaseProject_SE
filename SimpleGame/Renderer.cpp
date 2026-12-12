@@ -121,6 +121,7 @@ Renderer::Renderer(int width, int height) : m_Width(width), m_Height(height)
 	glUniform1i(glGetUniformLocation(m_Program, "u_Font"), 2);
 	m_PostScene = glGetUniformLocation(m_Post, "u_Scene");
 	m_PostTexel = glGetUniformLocation(m_Post, "u_Texel");
+	m_PostWeather = glGetUniformLocation(m_Post, "u_Weather");
 	m_PostEnabled = glGetUniformLocation(m_Post, "u_Enabled");
 	glGenVertexArrays(1, &m_Array);
 	glGenBuffers(1, &m_Buffer);
@@ -388,7 +389,7 @@ void Renderer::Flush()
 	m_Vertices.clear();
 }
 
-void Renderer::FinishWorld(bool postprocess)
+void Renderer::FinishWorld(bool postprocess, SceneWeather weather)
 {
 	Flush();
 
@@ -405,6 +406,7 @@ void Renderer::FinishWorld(bool postprocess)
 	glUniform1i(m_PostScene, 0);
 	glUniform2f(m_PostTexel, 1.f / m_Width, 1.f / m_Height);
 	glUniform1i(m_PostEnabled, postprocess ? 1 : 0);
+	glUniform3f(m_PostWeather, weather.rain, weather.fog, weather.time);
 	glBindVertexArray(m_Array);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
 	glBindVertexArray(0);

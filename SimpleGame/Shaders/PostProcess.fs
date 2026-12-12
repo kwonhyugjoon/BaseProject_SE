@@ -3,11 +3,38 @@ in vec2 v_UV;
 uniform sampler2D u_Scene;
 uniform vec2 u_Texel;
 uniform bool u_Enabled;
+uniform vec3 u_Weather;
 layout(location = 0) out vec4 FragColor;
 
 float luminance(vec3 c)
 {
 	return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
+vec3 applyWeather(vec3 color)
+{
+	float rain = u_Weather.x;
+	float fog = u_Weather.y;
+	float time = u_Weather.z;
+
+	if (rain > 0.0)
+	{
+		vec2 grid = vec2(v_UV.x * 145.0 + v_UV.y * 20.0, v_UV.y * 11.0 + time * 2.0);
+		vec2 cell = floor(grid);
+		float random = fract(sin(dot(cell, vec2(17.13, 73.62))) * 5341.63);
+		vec2 local = fract(grid);
+		float streak = (1.0 - smoothstep(0.035, 0.14, abs(local.x - 0.45))) *
+		               smoothstep(0.35, 0.55, local.y) * (1.0 - smoothstep(0.7, 0.94, local.y));
+		color = mix(color, color * vec3(0.76, 0.83, 0.91), rain);
+		color += vec3(0.48, 0.64, 0.76) * (rain * streak * step(0.72, random) * 0.48);
+	}
+	if (fog > 0.0)
+	{
+		float drift = sin(v_UV.x * 7.0 + v_UV.y * 9.0 + time * 0.3141593);
+		float haze = (0.20 + 0.29 * smoothstep(0.06, 0.96, v_UV.y)) + drift * 0.035;
+		color = mix(color, vec3(0.52, 0.63, 0.61), haze * fog);
+	}
+	return color;
 }
 
 void main()
@@ -16,7 +43,7 @@ void main()
 
 	if (!u_Enabled)
 	{
-		FragColor = vec4(center, 1);
+		FragColor = vec4(applyWeather(center), 1);
 		return;
 	}
 
@@ -48,5 +75,5 @@ void main()
 	c = (c - 0.22) * 1.06 + 0.22;
 	c *= vec3(1.045, 1.018, 0.968);
 	float vignette = 1.0 - 0.16 * smoothstep(0.2, 0.72, length(v_UV - 0.5));
-	FragColor = vec4(clamp(c * vignette, 0.0, 1.0), 1);
+	FragColor = vec4(clamp(applyWeather(c * vignette), 0.0, 1.0), 1);
 }

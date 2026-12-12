@@ -40,6 +40,11 @@ function renderVillages(snapshot) {
         title.append(element("h3", village.name), element("span", `${village.population}명`, "population"));
         const fields = element("dl", "");
         villageField(fields, "분위기", village.mood);
+        if (village.weather) villageField(fields, "날씨", village.weather);
+        if (village.market) {
+            const { meals, funds, mealPrice } = village.market;
+            villageField(fields, "장터", `식사 ${meals}개 · 가격 ${mealPrice}닢 · 금고 ${funds}닢`);
+        }
         villageField(fields, "성향", village.disposition);
         villageField(fields, "소문", village.rumors == null ? null : (village.rumors.join(" / ") || "등록된 소문 없음"));
         villageField(fields, "호수 선택", choices[village.lakeChoice] ?? "아직 선택하지 않음");

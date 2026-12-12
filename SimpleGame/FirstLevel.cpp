@@ -165,6 +165,8 @@ void FirstLevel::CaptureMonitorState(MonitorSnapshot& snapshot) const
 	city.id = "deepstone";
 	city.name = "깊은돌 도시와 전초지";
 	city.population = 3;
+	city.weather = MonitorUtf8(
+	    WorldDetails::WeatherName(WorldDetails::WeatherAt(Region::DwarfCity, m_World.seconds)));
 	city.mood = m_Journal.DwarfChoice() == 1   ? "교역 재개를 준비함"
 	            : m_Journal.DwarfChoice() == 2 ? "안전 점검에 집중함"
 	                                           : "신중한 환대";
@@ -180,6 +182,8 @@ void FirstLevel::CaptureMonitorState(MonitorSnapshot& snapshot) const
 	highlands.id = "highlands";
 	highlands.name = "바람등 고원과 쉼터";
 	highlands.population = 2;
+	highlands.weather = MonitorUtf8(
+	    WorldDetails::WeatherName(WorldDetails::WeatherAt(Region::Highlands, m_World.seconds)));
 	highlands.mood = m_Journal.DragonChoice() == 3 ? "서로 거리를 지킴"
 	                 : m_Journal.DragonChoice()    ? "경계의 기억을 나눔"
 	                                               : "낯선 발걸음을 관찰함";
@@ -198,6 +202,8 @@ void FirstLevel::CaptureMonitorState(MonitorSnapshot& snapshot) const
 	coast.id = "mist_shore";
 	coast.name = "안개 호숫가";
 	coast.population = 1;
+	coast.weather = MonitorUtf8(
+	    WorldDetails::WeatherName(WorldDetails::WeatherAt(Region::MistShore, m_World.seconds)));
 	const int coastChoice = m_Journal.CoastChoice();
 	coast.mood = coastChoice == 1   ? "응답을 기다림"
 	             : coastChoice == 2 ? "잔잔함"
@@ -509,12 +515,20 @@ void FirstLevel::Generate()
 		Actor& actor = m_EnemyActors.AddChild(
 		    names[static_cast<int>(kind)] + std::to_string(m_Enemies.size()), p);
 		m_Enemies.emplace_back(actor, p, kind);
+		const auto respawn = m_World.FindRespawn(m_Region, cell, static_cast<int>(kind));
+		if (respawn != m_World.respawns.end())
+		{
+			m_Enemies.back().hp = 0;
+			m_Enemies.back().respawn = respawn->readyAt;
+			actor.SetVisible(false);
+		}
 	}
 	m_FlowTarget = -1;
 }
 
 void FirstLevel::ResetProgress()
 {
+	m_World = {};
 	m_Level = 1;
 	m_Experience = 0;
 	m_Hp = 100;
@@ -560,6 +574,24 @@ void FirstLevel::RestoreProgress(const GameSave::Progress& progress)
 	m_Materials = progress.materials;
 	for (size_t i = 0; i < m_Gear.size(); ++i)
 		m_Gear[i] = static_cast<GearState>(progress.gear[i]);
+}
+
+std::vector<GameSave::GroundLoot> FirstLevel::CaptureGroundLoot() const
+{
+	std::vector<GameSave::GroundLoot> loot;
+	loot.reserve(m_Drops.size());
+	for (const auto& drop : m_Drops)
+		loot.push_back({drop.actor->WorldPosition(), drop.coins, drop.shards, drop.material});
+	return loot;
+}
+
+void FirstLevel::RestoreGroundLoot(const std::vector<GameSave::GroundLoot>& loot)
+{
+	m_Drops.clear();
+	m_DropActors.ClearChildren();
+	for (const auto& drop : loot)
+		if (Walkable(drop.position))
+			AddDrop(drop, "SavedLoot/" + std::to_string(m_Drops.size()));
 }
 
 bool FirstLevel::RestorePosition(Point position)
@@ -802,19 +834,17 @@ void FirstLevel::Attack()
 		enemy.flash = .15f;
 		if (!enemy.hp)
 		{
-			enemy.respawn = 12;
+			const bool patrol = enemy.kind >= EnemyKind::Bandit && enemy.kind <= EnemyKind::Priest;
+			const double delay = patrol ? 18 : enemy.kind <= EnemyKind::Beetle ? 12 : 24;
+			const bool raining =
+			    WorldDetails::WeatherAt(m_Region, m_World.seconds) == WorldDetails::Weather::Rain;
+			enemy.respawn = m_World.seconds + delay + (patrol && raining ? 6 : 0);
+			m_World.respawns.push_back(
+			    {m_Region, Cell(enemy.home), static_cast<int>(enemy.kind), enemy.respawn});
 			enemy.windup = 0;
 			enemy.charge = 0;
 			enemy.heat = 0;
 			enemy.actor.SetVisible(false);
-			if (m_Drops.size() >= 256)
-			{
-				Actor* oldest = m_Drops.front().actor;
-				m_Drops.erase(m_Drops.begin());
-				m_DropActors.RemoveChild(*oldest);
-			}
-			Actor& drop = m_DropActors.AddChild("Loot/" + std::to_string(m_Kills));
-			drop.SetWorldPosition(enemy.position);
 			int material = enemy.kind == EnemyKind::Beetle            ? 1
 			               : enemy.kind == EnemyKind::Guardian        ? 2
 			               : enemy.kind == EnemyKind::ScaleLizard     ? 3
@@ -824,21 +854,69 @@ void FirstLevel::Attack()
 			               : enemy.kind == EnemyKind::EchoJelly       ? 7
 			               : enemy.kind == EnemyKind::BoundaryWatcher ? 8
 			                                                          : 0;
-			LevelModel lootModels[] = {LevelModel::TrailLoot,
-			                           LevelModel::OreLoot,
-			                           LevelModel::PartsLoot,
-			                           LevelModel::ScaleLoot,
-			                           LevelModel::WindLoot,
-			                           LevelModel::EmberLoot,
-			                           LevelModel::ShellLoot,
-			                           LevelModel::TideLoot,
-			                           LevelModel::BoundaryLoot};
-			ModelActor(drop, lootModels[material]);
-			m_Drops.push_back({&drop, Stats(enemy.kind).coins, 1, material});
+			AddDrop({enemy.position, Stats(enemy.kind).coins, 1, material},
+			        "Loot/" + std::to_string(m_Kills));
 			++m_Kills;
 			GainExperience(Stats(enemy.kind).experience);
 		}
 	}
+}
+
+void FirstLevel::AddDrop(const GameSave::GroundLoot& loot, const std::string& name)
+{
+	if (m_Drops.size() >= GameSave::MaximumGroundLoot)
+	{
+		Actor* oldest = m_Drops.front().actor;
+		m_Drops.erase(m_Drops.begin());
+		m_DropActors.RemoveChild(*oldest);
+	}
+
+	static constexpr LevelModel models[] = {LevelModel::TrailLoot,
+	                                        LevelModel::OreLoot,
+	                                        LevelModel::PartsLoot,
+	                                        LevelModel::ScaleLoot,
+	                                        LevelModel::WindLoot,
+	                                        LevelModel::EmberLoot,
+	                                        LevelModel::ShellLoot,
+	                                        LevelModel::TideLoot,
+	                                        LevelModel::BoundaryLoot};
+	Actor& actor = m_DropActors.AddChild(name, loot.position);
+	ModelActor(actor, models[loot.material]);
+	m_Drops.push_back({&actor, loot.coins, loot.shards, loot.material});
+}
+
+int FirstLevel::EarnCoins(int coins)
+{
+	const int payment = std::min(m_RevivalDebt, coins);
+	m_RevivalDebt -= payment;
+	m_Coins += coins - payment;
+	return payment;
+}
+
+bool FirstLevel::BuyVillageMeal()
+{
+	auto& market = m_World.market;
+	const int price = market.MealPrice();
+	if (market.meals <= 0 || m_Coins < price || m_Hp >= MaxHp())
+		return false;
+
+	m_Coins -= price;
+	m_Hp = std::min(MaxHp(), m_Hp + MaxHp() / 4);
+	--market.meals;
+	market.funds += price;
+	return true;
+}
+
+bool FirstLevel::SellVillageShard()
+{
+	auto& market = m_World.market;
+	if (m_Shards <= 0 || market.funds < WorldDetails::Market::ShardPrice)
+		return false;
+
+	--m_Shards;
+	market.funds -= WorldDetails::Market::ShardPrice;
+	EarnCoins(WorldDetails::Market::ShardPrice);
+	return true;
 }
 
 void FirstLevel::Pickup()
@@ -850,10 +928,7 @@ void FirstLevel::Pickup()
 		if (Distance(it->actor->WorldPosition(), m_Player) < 2.5f &&
 		    ClearLine(m_Player, it->actor->WorldPosition()))
 		{
-			const int payment = std::min(m_RevivalDebt, it->coins);
-			m_RevivalDebt -= payment;
-			repaid += payment;
-			m_Coins += it->coins - payment;
+			repaid += EarnCoins(it->coins);
 			m_Shards += it->shards;
 			if (it->material >= 0)
 				++m_Materials[it->material];
@@ -1159,9 +1234,9 @@ void FirstLevel::UpdateEnemy(Enemy& enemy, float dt)
 	enemy.flash = std::max(0.f, enemy.flash - dt);
 	if (enemy.hp <= 0)
 	{
-		enemy.respawn -= dt;
-		if (enemy.respawn <= 0 && Distance(m_Player, enemy.home) > 8)
+		if (m_World.seconds >= enemy.respawn && Distance(m_Player, enemy.home) > 8)
 		{
+			m_World.ClearRespawn(m_Region, Cell(enemy.home), static_cast<int>(enemy.kind));
 			enemy.position = enemy.home;
 			enemy.hp = Stats(enemy.kind).hp;
 			enemy.supportCooldown = 3;
@@ -1370,6 +1445,7 @@ bool FirstLevel::Update(float seconds, const bool* keys)
 		float dt = std::min(remaining, 1.f / 120);
 		remaining -= dt;
 		m_Time += dt;
+		m_World.Advance(dt);
 		Step(dt, keys);
 		if (m_ReturnedFromEdge)
 		{
@@ -2239,7 +2315,9 @@ void FirstLevel::Draw(Renderer& r, int width, int height, bool postprocess, bool
 	}
 	r.Begin(width, height, m_Time, Project({0, 0}, width, height));
 	m_Scene.DrawWorld(r);
-	r.FinishWorld(postprocess);
+	r.FinishWorld(postprocess,
+	              WorldDetails::WeatherVisual(WorldDetails::WeatherAt(m_Region, m_World.seconds),
+	                                          m_World.seconds));
 	m_Scene.DrawUI(r);
 }
 
@@ -2259,6 +2337,8 @@ void FirstLevel::DrawHud(Renderer& r, int width, int height, bool paused)
 	           std::to_wstring(MaxHp()) + L"   공격 " + std::to_wstring(AttackPower()) +
 	           L"   방어 " + std::to_wstring(Defense()),
 	       Cream);
+	const auto weather = WorldDetails::WeatherAt(m_Region, m_World.seconds);
+	r.Text(width - 140.f, 116, WorldDetails::WeatherName(weather), Gold);
 	int start = ExperienceAt(m_Level), goal = ExperienceAt(m_Level + 1);
 	float progress =
 	    m_Level == 10 ? 1.f : static_cast<float>(m_Experience - start) / (goal - start);

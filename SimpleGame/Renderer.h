@@ -40,6 +40,11 @@ struct ModelVertex
 	float x, y, r, g, b, a, material, u, v;
 };
 
+struct SceneWeather
+{
+	float rain = 0, fog = 0, time = 0;
+};
+
 class Renderer
 {
   public:
@@ -52,7 +57,7 @@ class Renderer
 	}
 
 	void Begin(int width, int height, float time, Point worldOrigin);
-	void FinishWorld(bool postprocess);
+	void FinishWorld(bool postprocess, SceneWeather weather = {});
 
 	void SetOutputOrigin(int x, int y)
 	{
@@ -91,7 +96,7 @@ class Renderer
 	GLuint m_Program = 0, m_Post = 0, m_Buffer = 0, m_Array = 0, m_Atlas = 0;
 	GLuint m_Framebuffer = 0, m_Scene = 0;
 	GLint m_Viewport = -1, m_Time = -1, m_Origin = -1, m_PostScene = -1, m_PostTexel = -1,
-	      m_PostEnabled = -1;
+	      m_PostEnabled = -1, m_PostWeather = -1;
 	int m_Width, m_Height;
 	int m_OutputX = 0, m_OutputY = 0;
 	float m_Elapsed = 0;

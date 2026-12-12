@@ -141,6 +141,20 @@ int main(int argc, char** argv)
 		BuildTutorialForest();
 		BuildTutorialScene();
 		Reset();
+		auto drawWeather = [&](WorldDetails::Weather weather, double seconds, bool post)
+		{
+			r.Begin(width, height, 0, {0, 0});
+			r.Rect(0, 0, static_cast<float>(width), static_cast<float>(height), {.3f, .4f, .2f, 1});
+			r.FinishWorld(post, WorldDetails::WeatherVisual(weather, seconds));
+			return Pixels();
+		};
+		const auto clear = drawWeather(WorldDetails::Weather::Clear, 0, false);
+		const auto rain = drawWeather(WorldDetails::Weather::Rain, 60, false);
+		const auto fog = drawWeather(WorldDetails::Weather::Fog, 115, false);
+		assert(clear != rain && clear != fog && rain != fog);
+		assert(drawWeather(WorldDetails::Weather::Rain, 60.25, false) != rain);
+		assert(drawWeather(WorldDetails::Weather::Rain, 60, true) !=
+		       drawWeather(WorldDetails::Weather::Clear, 0, true));
 		auto drawVillage = [&]()
 		{
 			r.Begin(width, height, 0, Project({0, 0}));
