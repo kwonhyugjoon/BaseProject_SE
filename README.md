@@ -2,6 +2,12 @@
 
 C++17 / OpenGL 3.3 / GLFW 기반 쿼터뷰 2.5D 싱글플레이 RPG 프로토타입이다.
 
+## 제출 버전 받기
+
+```text
+git clone --branch Release --single-branch https://github.com/kwonhyugjoon/BaseProject_SE.git
+```
+
 ## Visual Studio
 
 Visual Studio 2022의 'C++를 사용한 데스크톱 개발'과 Windows SDK가 필요하다.
@@ -11,6 +17,10 @@ Visual Studio 2022의 'C++를 사용한 데스크톱 개발'과 Windows SDK가 �
 3. SimpleGame을 실행한다. Debug와 x86 구성도 지원한다.
 
 외부 FreeGLUT·GLFW·GLEW DLL이나 별도 라이브러리 다운로드는 필요하지 않다. MSVC 런타임도 정적 링크한다. 실행 파일과 함께 복사되는 Shaders, Fonts, Monitor 폴더와 THIRD_PARTY_NOTICES.txt를 배포한다. 시스템의 OpenGL 드라이버는 필요하다.
+
+## 첫 실행
+
+갈대여울 광장의 촌장에게 다가가 `E`로 대화를 시작한다. `WASD`로 이동하고 `Shift`를 누르면 달린다. `J`는 여행 일지, `M`은 지도다. 동쪽 돌문에서 `E`를 누르면 옛 교역로로 들어간다. 전투에서는 `Space`로 공격하고 `E`로 전리품을 줍는다. `Esc`의 일시정지 메뉴에서 `S`로 저장하고 `L`로 불러온다.
 
 ## CMake
 

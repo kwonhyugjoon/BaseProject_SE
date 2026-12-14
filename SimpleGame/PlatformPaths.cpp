@@ -35,15 +35,16 @@ std::filesystem::path ExecutableDirectory()
 
 std::filesystem::path ResourcePath(const char* relative)
 {
+	const auto executableDirectory = ExecutableDirectory();
 	for (const auto& root :
-	     {std::filesystem::path(), std::filesystem::path("SimpleGame"), ExecutableDirectory()})
+	     {executableDirectory, std::filesystem::path(), std::filesystem::path("SimpleGame")})
 	{
 		auto path = root / relative;
 		std::error_code error;
 		if (std::filesystem::is_regular_file(path, error))
 			return path;
 	}
-	return ExecutableDirectory() / relative;
+	return executableDirectory / relative;
 }
 
 static std::filesystem::path AppDirectory(bool cache)
